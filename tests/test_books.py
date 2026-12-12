@@ -148,6 +148,7 @@ def test_provider_error_is_reported_not_raised_in_background(make_service, story
     bid = svc.create(["a", "b"], story)["id"]
     v = svc.paint_figure(bid, 0)
     assert "kaputt" in v["error"] and v["busy"] is None
+    assert v["limits"]["calls"] == 0, "ein fehlgeschlagener Aufruf darf das Limit nicht verbrauchen"
 
 
 def test_busy_book_rejects_second_task(make_service, story):

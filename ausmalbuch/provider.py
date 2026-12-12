@@ -12,6 +12,16 @@ from .errors import DomainError
 from .prompts import STORY_SYSTEM, step_prompt
 
 
+QUOTA_MESSAGE = ("Gemini lehnt ab: Das Kontingent ist erschöpft oder für dieses Modell nicht freigeschaltet (kostenloses Kontingent). "
+                 "Bildmodelle brauchen ein Google-Konto mit aktivierter Abrechnung: https://aistudio.google.com/apikey")
+
+
+def is_quota_problem(body: str) -> bool:
+    """429 wegen Free-Tier oder Limit 0 hilft kein Warten. Kurzes Minutenlimit dagegen schon."""
+    b = body.lower()
+    return "free_tier" in b or "limit: 0" in b or "billing" in b
+
+
 class Provider(Protocol):
     def write_stage(self, state: dict) -> dict: ...
     def paint(self, prompt: str, refs: list[bytes], label: str) -> bytes: ...
@@ -31,6 +41,8 @@ class GeminiProvider:
             body["generationConfig"] = gen_cfg
         for attempt in range(3):
             r = requests.post(f"{self.BASE}/models/{model}:generateContent", headers={"x-goog-api-key": self.cfg.gemini_key}, json=body, timeout=180)
+            if r.status_code == 429 and is_quota_problem(r.text):
+                raise DomainError(QUOTA_MESSAGE)
             if r.status_code in (429, 500, 503) and attempt < 2:
                 time.sleep(5 * (attempt + 1))
                 continue

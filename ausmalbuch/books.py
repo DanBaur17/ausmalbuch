@@ -186,6 +186,12 @@ class BookService:
             b["calls"] += 1
             self._save(b)
 
+    def _refund(self, bid: str) -> None:
+        with self._lock:
+            b = self._get(bid)
+            b["calls"] = max(0, b["calls"] - 1)
+            self._save(b)
+
     def _paint_one(self, bid: str, kind: str, i: int, reroll: bool = False) -> None:
         with self._lock:
             b = copy.deepcopy(self._get(bid))
@@ -200,7 +206,11 @@ class BookService:
         png, warn, tries = b"", None, 0
         while True:
             self._spend(bid)
-            raw = self.provider.paint(prompt, refs, label)
+            try:
+                raw = self.provider.paint(prompt, refs, label)
+            except Exception:
+                self._refund(bid)       # ohne Bild keine Kosten: der Aufruf zählt nicht gegen das Limit
+                raise
             ok, why = check_lineart(raw)
             png, warn = to_lineart(raw), (None if ok else why)
             with self._lock:
