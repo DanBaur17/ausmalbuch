@@ -10,8 +10,8 @@ from typing import Callable
 from .config import MAX_FIGURES, SCENES, Config
 from .errors import DomainError
 from .images import check_lineart, to_lineart
-from .pdf import build_pdf
-from .prompts import figure_prompt, page_prompt
+from .pdf import build_images_pdf, build_pdf
+from .prompts import figure_prompt, page_prompt, variation_hint
 from .provider import Provider
 
 
@@ -49,6 +49,7 @@ class BookService:
     def view(self, bid: str) -> dict:
         with self._lock:
             b = copy.deepcopy(self._get(bid))
+            b.setdefault("pdf_bilder", None)
             busy = self._busy.get(bid)
         mx, calls = self.cfg.max_calls, b["calls"]
         miss_pages = sum(1 for p in b["pages"] if not p["file"])
@@ -82,7 +83,7 @@ class BookService:
         b = {"id": bid, "created": datetime.datetime.now().isoformat(timespec="seconds"), "kids": kids, "story": story, "status": "figuren", "calls": 0,
              "figures": [{"file": None, "version": 0, "warnung": None} for _ in story["figuren"]],
              "pages": [{"file": None, "version": 0, "rerolls": 0, "warnung": None} for _ in range(SCENES)],
-             "prompts": {}, "pdf": None, "error": None}
+             "prompts": {}, "pdf": None, "pdf_bilder": None, "error": None}
         with self._lock:
             self._cache[bid] = b
             self._save(b)
@@ -108,7 +109,7 @@ class BookService:
                 raise DomainError("Es wird gerade gemalt.")
             if any(not f["file"] for f in b["figures"]):
                 raise DomainError("Es fehlt noch ein Bild einer Figur.")
-            b["status"], b["pdf"] = "seiten", None
+            b["status"], b["pdf"], b["pdf_bilder"] = "seiten", None, None
             self._save(b)
         return self.view(bid)
 
@@ -149,7 +150,8 @@ class BookService:
             d = self._dir(bid)
             build_pdf(d / "buch.pdf", b["story"]["titel"], b["kids"], [s["text"] for s in b["story"]["szenen"]],
                       [d / f["file"] for f in b["figures"]], [d / p["file"] for p in b["pages"]])
-            b["pdf"] = "buch.pdf"
+            build_images_pdf(d / "bilder.pdf", b["story"]["titel"], [d / p["file"] for p in b["pages"]])
+            b["pdf"], b["pdf_bilder"] = "buch.pdf", "bilder.pdf"
             self._save(b)
         return self.view(bid)
 
@@ -198,7 +200,9 @@ class BookService:
         d = self._dir(bid)
         story = b["story"]
         if kind == "figur":
-            prompt, refs, label = figure_prompt(story, i), [], f"Figur {i + 1}"
+            # Beim Neuwürfeln eine echte Variation verlangen, sonst malt die KI fast dasselbe Tier nochmal
+            again = b["figures"][i]["version"] > 0
+            prompt, refs, label = figure_prompt(story, i, variation=variation_hint() if again else None), [], f"Figur {i + 1}"
             reserve = SCENES + sum(1 for k, f in enumerate(b["figures"]) if k != i and not f["file"])
         else:
             prompt, refs, label = page_prompt(story, i), [(d / f["file"]).read_bytes() for f in b["figures"]], f"Seite {i + 1}"
@@ -228,5 +232,5 @@ class BookService:
             if reroll:
                 entry["rerolls"] += 1
             b["prompts"][f"{kind}_{i + 1}"] = prompt
-            b["pdf"] = None
+            b["pdf"], b["pdf_bilder"] = None, None
             self._save(b)

@@ -1,4 +1,4 @@
-"""PDF-Export (A4 hoch): Titelseite, 8 Seiten mit Bild und Text, «Ende»."""
+"""PDF-Export: Geschichtenbuch (A4 hoch, mit Text) und reines Ausmalheft (A4 quer, nur Bilder)."""
 import datetime
 from pathlib import Path
 
@@ -64,4 +64,19 @@ def build_pdf(out: Path, titel: str, kids: list[str], texts: list[str], figure_f
     c.setFont(FB, 40)
     c.drawCentredString(W / 2, H / 2, "Ende")
     c.showPage()
+    c.save()
+
+
+def build_images_pdf(out: Path, titel: str, page_files: list[Path]) -> None:
+    """Ausmalheft: A4 quer, pro Seite genau ein Bild, so gross wie möglich, ohne Text."""
+    W, H, M = 297 * mm, 210 * mm, 10 * mm
+    c = canvas.Canvas(str(out), pagesize=(W, H))
+    c.setTitle(titel + " (Ausmalbilder)")
+    for pf in page_files:
+        im = ImageReader(str(pf))
+        iw, ih = im.getSize()
+        s = min((W - 2 * M) / iw, (H - 2 * M) / ih)
+        w, h = iw * s, ih * s
+        c.drawImage(im, (W - w) / 2, (H - h) / 2, w, h)
+        c.showPage()
     c.save()

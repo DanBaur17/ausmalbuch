@@ -60,3 +60,16 @@ def test_single_figure_prompt_wording():
 
 def test_custom_style_is_used(story):
     assert page_prompt(story, 0, style="MEIN STIL").startswith("MEIN STIL")
+
+
+def test_rejected_options_are_passed_on_and_not_kept():
+    from ausmalbuch.fake import FakeProvider
+    from ausmalbuch.prompts import step_prompt
+    from ausmalbuch.story import new_state, story_step
+    su = {"figuren": [{"art": "Fuchs", "name": "Fuchsli", "merkmal": "einen Schal"}], "thema": "t", "ort1": "o1", "ort2": "o2",
+          "wetter": "w", "begleiter": "b", "fort": "f", "lieb": "l"}
+    st = new_state(su)
+    assert "GEFALLEN DEN KINDERN NICHT" not in step_prompt(st)
+    st["abgelehnt"] = ["ein Schlüssel", "eine Karte"]
+    assert "ein Schlüssel, eine Karte" in step_prompt(st)
+    assert "abgelehnt" not in story_step(FakeProvider(), st)["state"]

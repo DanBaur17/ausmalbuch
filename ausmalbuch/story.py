@@ -20,6 +20,7 @@ def story_step(provider: Provider, state: dict) -> dict:
     if len(r.get("szenen", [])) != b - a + 1:
         raise DomainError(f"Stufe {s}: {len(r.get('szenen', []))} statt {b - a + 1} Szenen erhalten.")
     new = dict(state)
+    new.pop("abgelehnt", None)
     new["szenen"] = state["szenen"] + r["szenen"]
     new["figuren"] = r.get("figuren") or state["figuren"]
     if not new["figuren"]:

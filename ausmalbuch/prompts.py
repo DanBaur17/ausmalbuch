@@ -27,6 +27,16 @@ ARTEFACT_SCENES = [3, 5, 6, 7]
 QUIRKS = ["a tuft of hair on the head", "a spotted pattern", "very big ears", "a curly tail", "round cheeks", "a patch over one eye",
           "a zigzag pattern on the body", "tiny feet", "a long neck", "fluffy fur", "a crooked smile", "freckles"]
 
+POSES = ["sitting down", "standing on tiptoes", "waving with one paw or hand", "leaning to the side", "jumping happily", "sitting and looking up"]
+LOOKS = ["a clearly different body shape (rounder or slimmer than a typical one)", "a different head shape and different ears",
+         "a different facial expression and a different outfit or accessory", "a very different silhouette with new proportions"]
+
+
+def variation_hint() -> str:
+    return (f"\n\nIMPORTANT: This is a new design attempt. Draw the same kind of character, but a clearly DIFFERENT look than a typical first attempt: "
+            f"{random.choice(LOOKS)}; add {random.choice(QUIRKS)}; pose: {random.choice(POSES)}.")
+
+
 STORY_SYSTEM = """Du bist Autor von Ausmalbüchern für Kinder von 5 bis 8 Jahren und baust die Geschichte Stück für Stück.
 Regeln:
 - Übernimm die Wahl der Kinder (Figuren, Thema, Orte, Dinge, Artefakte) treu. Erfinde nur Verbindendes dazu.
@@ -34,7 +44,7 @@ Regeln:
 - Märchenhaft ist erlaubt, aber kein Blut, keine Gewalt. Das Ende ist gut oder tröstlich.
 - "bild_en": englisch, ein einziger konkreter Moment, höchstens 40 Wörter: Vordergrund, Hintergrund, Pose und Gesichtsausdruck. Hauptfiguren nennst du "the main characters" oder bei einer Figur "the main character". Nebenfiguren und Gegenstände beschreibst du in jeder Szene gleich wie in den Listen.
 - "figuren.beschreibung_en": englisch, sehr konkret und sichtbar (Körperform, Gliedmassen, Gesicht, Merkmale). Keine Farben. Höchstens 50 Wörter. Gib jeder Figur einen eigenständigen, leicht ungewöhnlichen Look.
-- "optionen": genau 3 Artefakte für die nächste Szene. Konkrete sichtbare Dinge oder kurze Ideen (höchstens 4 Wörter), passend zur bisherigen Geschichte, überraschend, untereinander verschieden, kindgerecht. Je ein passendes Emoji.
+- "optionen": genau 3 Artefakte für die nächste Szene. Jede Option ist etwas, das ein Kind von 5 Jahren sofort versteht und das man gut zeichnen kann: ein konkreter Gegenstand, ein Tier oder ein Ereignis (höchstens 4 Wörter, einfache Alltagswörter, keine abstrakten oder erwachsenen Ideen wie «Erinnerung», «Plan», «Geheimnis»). Sie passen klar zu Thema, Ort und Figuren der bisherigen Geschichte, sind lustig oder spannend, untereinander deutlich verschieden (z. B. ein Gegenstand, ein Tier, ein Ereignis) und führen die Geschichte voran. Je ein passendes Emoji.
 Antworte ausschliesslich mit JSON:
 {"figuren":[{"name":str,"beschreibung_en":str}],"szenen":[{"text":str,"bild_en":str}],"optionen":[{"emoji":str,"text":str}],
  "nebenfiguren":[{"name":str,"beschreibung_en":str}],"gegenstaende":[{"name":str,"beschreibung_en":str}],"titel":str}
@@ -56,6 +66,8 @@ def step_prompt(state: dict) -> str:
     if state["szenen"]:
         p += "\n\nBISHER GESCHRIEBEN (unveränderlich)\n" + "\n".join(f"{i + 1}. {x['text']}" for i, x in enumerate(state["szenen"]))
         p += "\n\nBisherige Figuren (unverändert übernehmen): " + json.dumps(state["figuren"], ensure_ascii=False)
+    if state.get("abgelehnt"):
+        p += "\n\nDIESE OPTIONEN GEFALLEN DEN KINDERN NICHT, schlage völlig andere vor: " + ", ".join(state["abgelehnt"])
     p += f"\n\nAUFGABE (Stufe {s}): Schreibe genau die Szenen {a} bis {b}."
     if s == 0:
         p += f" Erfinde zuerst für jede Hauptfigur ein Aussehen. Variationsimpuls für Vielfalt: {', '.join(random.sample(QUIRKS, 3))}."
@@ -64,9 +76,9 @@ def step_prompt(state: dict) -> str:
     return p
 
 
-def figure_prompt(story: dict, i: int, style: str = STYLE) -> str:
+def figure_prompt(story: dict, i: int, style: str = STYLE, variation: str | None = None) -> str:
     return (f"{style}\n\nCharacter sheet: one main character, full body, friendly neutral pose, centered, nothing else in the picture.\n"
-            f"Character: {story['figuren'][i]['beschreibung_en']}")
+            f"Character: {story['figuren'][i]['beschreibung_en']}" + (variation or ""))
 
 
 def page_prompt(story: dict, i: int, style: str = STYLE) -> str:

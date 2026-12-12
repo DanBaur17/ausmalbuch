@@ -175,3 +175,26 @@ def test_unknown_or_unsafe_book_id(make_service):
     for bad in ("gibtsnicht", "../etc"):
         with pytest.raises(DomainError):
             svc.view(bad)
+
+
+def test_second_pdf_is_landscape_images_only(make_service, story):
+    svc, cfg = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    paint_all_figures(svc, bid); svc.approve_figures(bid); svc.paint_pages(bid)
+    v = svc.make_pdf(bid)
+    assert v["pdf"] == "buch.pdf" and v["pdf_bilder"] == "bilder.pdf"
+    p = cfg.books_dir / bid / "bilder.pdf"
+    assert pages_in_pdf(p) == 8                          # nur die 8 Bilder, kein Titel, kein Ende
+    box = re.search(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)", p.read_bytes())
+    assert float(box.group(1)) > float(box.group(2))     # quer
+    assert svc.reroll_page(bid, 0)["pdf_bilder"] is None
+
+
+def test_figure_reroll_asks_for_a_different_look(make_service, story):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    svc.paint_figure(bid, 0)
+    first = svc.view(bid)["prompts"]["figur_1"]
+    svc.paint_figure(bid, 0)
+    second = svc.view(bid)["prompts"]["figur_1"]
+    assert "DIFFERENT" not in first and "DIFFERENT" in second
