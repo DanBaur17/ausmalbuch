@@ -12,6 +12,6 @@ Modelle per Umgebungsvariable `TEXT_MODEL` (Standard gemini-2.5-flash) und `IMAG
 
 Ergebnis pro Buch in `out/<id>/`: `prompts.md` (alle gesendeten Prompts), `storyboard.json`, `figur.png`, `seite_N.png`, `buch.pdf`.
 
-Pipeline: Antworten -> Textmodell (Storyboard als JSON) -> Figurenkarte -> 8 Seiten mit Figurenkarte als Referenzbild -> Linien-Nachbearbeitung (nur Schwarz/Weiss) -> PDF (A4, reportlab).
-Hartes Limit: MAX_IMAGE_CALLS (Standard 12).
+Ablauf: Kacheln (Darsteller, Merkmal, Thema, 2 Orte, Wetter, Begleiter, Fortbewegung, Lieblingsding) -> Geschichte in 5 Stufen: das Textmodell schreibt Szenen und schlägt 3 Artefakte für die nächste Wendung vor (Szenen 3, 5, 6, 7), die Kinder wählen -> Figurenkarte(n) (1-2, pro Buch neu erzeugt) -> 8 Seiten mit den Figurenkarten als Referenzbilder -> Linien-Nachbearbeitung (nur Schwarz/Weiss) -> PDF (A4, reportlab).
+Hartes Limit: MAX_IMAGE_CALLS (Standard 12; 1-2 Figuren + 8 Seiten).
 Nicht enthalten: Figurenfreigabe, Neuwürfeln einzelner Seiten, Speicherung, Schweizerdeutsch-Spracherkennung.

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""PROTOTYP 2 (Wegwerfcode): Kinder erzählen -> Gemini schreibt/malt -> PDF.
+"""PROTOTYP 2 (Wegwerfcode): Kinder wählen Kacheln -> Gemini baut die Geschichte Stück für Stück -> Bilder -> PDF.
 
   python buch.py serve            Kinder-Oberfläche auf http://localhost:8000
-  python buch.py demo             Demo-Geschichte ohne Oberfläche durchrechnen
+  python buch.py demo             Demo ohne Oberfläche (wählt immer die erste Option)
   python buch.py models           verfügbare Gemini-Modelle auflisten
-  Zusatz: --fake  Platzhalterbilder, kein Key, keine Kosten (auch automatisch ohne Key)
+  Zusatz: --fake  Platzhalterbilder und Textschablonen, kein Key, keine Kosten (auch automatisch ohne Key)
 
 Config per Umgebungsvariable: GEMINI_API_KEY, TEXT_MODEL, IMAGE_MODEL, MAX_IMAGE_CALLS
-Ergebnis pro Buch: out/<id>/{storyboard.json, prompts.md, figur.png, seite_N.png, buch.pdf}
+Ergebnis pro Buch: out/<id>/{storyboard.json, prompts.md, figur_N.png, seite_N.png, buch.pdf}
 """
-import base64, datetime, io, json, os, re, sys, threading, time, uuid
+import base64, datetime, io, json, os, random, re, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -30,21 +30,22 @@ MAX_IMAGE_CALLS = int(os.environ.get("MAX_IMAGE_CALLS", "12"))
 FAKE = "--fake" in sys.argv or not KEY
 SCENES = 8
 
-QUESTIONS = [
-    "Wer ist die Hauptfigur? Was für ein Wesen ist es?",
-    "Wie heisst die Figur?",
-    "Wo wohnt sie?",
-    "Was kann sie besonders gut?",
-    "Was ist das Problem?",
-    "Wer hilft ihr?",
-    "Was geht beim ersten Versuch schief?",
-    "Was ist der Trick, der das Problem löst?",
-    "Wie feiern sie?",
-    "Wie endet der Tag?",
-]
-DEMO = ["ein kleiner Drache mit Flügeln", "Fridolin", "in einer Höhle am Meer", "Feuer in allen Farben spucken",
-        "die Sonne ist verschwunden", "eine Eule namens Nora", "die Leiter bricht auseinander",
-        "sie bauen zusammen eine Wolkenbrücke", "mit Kuchen und Musik", "Fridolin schläft glücklich ein"]
+# ---------------------------------------------------------------- Katalog (Kacheln: emoji, text)
+def T(*pairs): return [{"e": e, "t": t} for e, t in pairs]
+CATALOG = {
+    "darsteller": T(("🦊", "Fuchs"), ("🐰", "Hase"), ("🐻", "Bär"), ("🐱", "Katze"), ("🐶", "Hund"), ("🐿️", "Eichhörnchen"),
+                    ("🦉", "Eule"), ("🐸", "Frosch"), ("🐲", "Drache"), ("🐘", "Elefant"), ("🐧", "Pinguin"), ("🐭", "Maus"),
+                    ("👧", "Mädchen"), ("👦", "Junge"), ("🛡️", "Ritter"), ("🧙", "Zauberer")),
+    "merkmal": T(("🎩", "einen Hut"), ("🧣", "einen Schal"), ("👓", "eine Brille"), ("🦋", "Flügel"), ("👑", "eine Krone"), ("🎒", "einen Rucksack")),
+    "thema": T(("🔍", "etwas suchen und finden"), ("🗺️", "eine grosse Reise"), ("🤝", "einen Freund finden"),
+               ("🏁", "ein Wettrennen"), ("✨", "etwas Magisches erleben"), ("🆘", "jemanden retten")),
+    "ort": T(("🌲", "im Wald"), ("🌊", "am Meer"), ("⛰️", "in den Bergen"), ("🚜", "auf dem Bauernhof"),
+             ("🚀", "im Weltall"), ("🏰", "im Schloss"), ("🌴", "im Dschungel"), ("🏙️", "in der Stadt")),
+    "wetter": T(("☀️", "sonniger Morgen"), ("🌧️", "Regen"), ("❄️", "Schnee"), ("🌙", "Mondnacht"), ("🌅", "Sonnenuntergang")),
+    "begleiter": T(("🦋", "ein Schmetterling"), ("🐞", "ein Marienkäfer"), ("🐟", "ein Fisch"), ("🐥", "ein Küken"), ("➖", "kein Begleiter")),
+    "fort": T(("🥾", "zu Fuss"), ("⛵", "mit dem Boot"), ("🎈", "mit dem Ballon"), ("🚲", "mit dem Fahrrad"), ("🚂", "mit dem Zug")),
+    "lieb": T(("🏮", "eine Laterne"), ("🔭", "ein Fernrohr"), ("🍰", "ein Kuchen"), ("⚽", "ein Ball"), ("🪄", "ein Zauberstab")),
+}
 
 # ---------------------------------------------------------------- Prompts
 STYLE = (
@@ -53,54 +54,83 @@ STYLE = (
     "Large simple shapes with few details, so a 5-year-old can color it in. Friendly, rounded, cute style. "
     "No text, no letters, no numbers, no watermark, no border. Landscape 4:3, subject centered with white margin."
 )
-STORY_SYSTEM = """Du bist Autor von Ausmalbüchern für Kinder von 5 bis 8 Jahren.
-Zwei Kinder haben eine Geschichte erzählt. Mache daraus ein Bilderbuch mit genau 8 Szenen.
+GERUEST = [
+    "Die Hauptfiguren werden am ersten Ort vorgestellt. Wetter und Tageszeit sind sichtbar.",
+    "Alltag und ein Wunsch passend zum Thema. Begleiter und Lieblingsgegenstand kommen vor.",
+    "Der Auslöser: das Artefakt 1 bringt das Thema in Gang.",
+    "Der Aufbruch mit dem gewählten Fortbewegungsmittel zum zweiten Ort.",
+    "Ein Hindernis oder eine Überraschung: Artefakt 2.",
+    "Die Wendung: Artefakt 3.",
+    "Die Lösung, bei der alles zusammenkommt: Artefakt 4.",
+    "Das gute Ende, Heimkehr oder Feier, tröstlich.",
+]
+STAGES = [(1, 2), (3, 4), (5, 5), (6, 6), (7, 8)]   # Szenen (1-basiert), die in Stufe s geschrieben werden
+NEXT_OPT = [3, 5, 6, 7, None]                        # Szene, für die am Ende der Stufe ein Artefakt gewählt wird
+QUIRKS = ["a tuft of hair on the head", "a spotted pattern", "very big ears", "a curly tail", "round cheeks", "a patch over one eye",
+          "a zigzag pattern on the body", "tiny feet", "a long neck", "fluffy fur", "a crooked smile", "freckles"]
+
+STORY_SYSTEM = """Du bist Autor von Ausmalbüchern für Kinder von 5 bis 8 Jahren und baust die Geschichte Stück für Stück.
 Regeln:
-- Übernimm die Ideen der Kinder wörtlich und treu (auch Unsinn). Erfinde nur Verbindendes dazu.
-- Text: Hochdeutsch in Schweizer Rechtschreibung (kein ß, immer ss), 1-2 kurze Sätze pro Szene, einfache Wörter, gut vorlesbar.
-- Märchenhaft ist erlaubt (Monster, Gefahr), aber kein Blut, keine Gewalt. Das Ende ist gut oder offen und tröstlich.
-- Szene 1 stellt die Figur vor, Szene 8 ist das Ende.
-- "bild_en": englisch, ein einziger konkreter Moment pro Szene, höchstens 40 Wörter. Sage, was im Vordergrund und Hintergrund zu sehen ist, Pose und Gesichtsausdruck der Hauptfigur. Verwende "the main character". Jede Nebenfigur beschreibst du in jeder Szene, in der sie vorkommt, wörtlich gleich wie in "nebenfiguren".
-- "figur.beschreibung_en": englisch, sehr konkret und sichtbar (Körperform, Gliedmassen, Gesicht, Merkmale wie Flügel oder Hörner). Keine Farben, keine Kleidung ausser sie ist wichtig. Höchstens 50 Wörter.
-Antworte ausschliesslich mit JSON dieser Form:
-{"titel": str, "figur": {"name": str, "beschreibung_en": str},
- "nebenfiguren": [{"name": str, "beschreibung_en": str}],
- "szenen": [{"text": str, "bild_en": str}]}"""
+- Übernimm die Wahl der Kinder (Figuren, Thema, Orte, Dinge, Artefakte) treu. Erfinde nur Verbindendes dazu.
+- Text: Hochdeutsch in Schweizer Rechtschreibung (kein ß, immer ss), 1-2 kurze Sätze pro Szene, einfache Wörter, gut vorlesbar. Figuren mit ihren Namen nennen.
+- Märchenhaft ist erlaubt, aber kein Blut, keine Gewalt. Das Ende ist gut oder tröstlich.
+- "bild_en": englisch, ein einziger konkreter Moment, höchstens 40 Wörter: Vordergrund, Hintergrund, Pose und Gesichtsausdruck. Hauptfiguren nennst du "the main characters" oder bei einer Figur "the main character". Nebenfiguren und Gegenstände beschreibst du in jeder Szene gleich wie in den Listen.
+- "figuren.beschreibung_en": englisch, sehr konkret und sichtbar (Körperform, Gliedmassen, Gesicht, Merkmale). Keine Farben. Höchstens 50 Wörter. Gib jeder Figur einen eigenständigen, leicht ungewöhnlichen Look.
+- "optionen": genau 3 Artefakte für die nächste Szene. Konkrete sichtbare Dinge oder kurze Ideen (höchstens 4 Wörter), passend zur bisherigen Geschichte, überraschend, untereinander verschieden, kindgerecht. Je ein passendes Emoji.
+Antworte ausschliesslich mit JSON:
+{"figuren":[{"name":str,"beschreibung_en":str}],"szenen":[{"text":str,"bild_en":str}],"optionen":[{"emoji":str,"text":str}],
+ "nebenfiguren":[{"name":str,"beschreibung_en":str}],"gegenstaende":[{"name":str,"beschreibung_en":str}],"titel":str}
+"figuren" nur in Stufe 0. "optionen" nur wenn verlangt. "titel" nur in der letzten Stufe. "nebenfiguren" und "gegenstaende" immer vollständig (alles Wiederkehrende, auch Begleiter, Lieblingsgegenstand, Artefakte)."""
 
 
-def story_user_prompt(kids, answers):
-    lines = [f"- {QUESTIONS[i]} ({kids[i % len(kids)]}): {a}" for i, a in enumerate(answers)]
-    return "Das haben die Kinder erzählt:\n" + "\n".join(lines)
+def setup_text(su):
+    figs = "; ".join(f"{f['name']} ({f['art']}, trägt/hat {f['merkmal']})" for f in su["figuren"])
+    return (f"Hauptfiguren: {figs}\nThema: {su['thema']}\nErster Ort: {su['ort1']}\nZweiter Ort: {su['ort2']}\nWetter/Tageszeit: {su['wetter']}\n"
+            f"Begleiter: {su['begleiter']}\nFortbewegung: {su['fort']}\nLieblingsgegenstand: {su['lieb']}")
 
 
-def figure_prompt(story):
-    return (f"{STYLE}\n\nCharacter sheet: the main character, full body, friendly neutral pose, "
-            f"centered, nothing else in the picture.\nCharacter: {story['figur']['beschreibung_en']}")
+def step_prompt(st):
+    s = len(st["artefakte"]); a, b = STAGES[s]
+    p = "SETUP DER KINDER\n" + setup_text(st["setup"]) + "\n\nGERÜST (8 Szenen)\n" + "\n".join(f"{i + 1}. {g}" for i, g in enumerate(GERUEST))
+    if st["artefakte"]:
+        p += "\n\nGEWÄHLTE ARTEFAKTE\n" + "\n".join(f"Artefakt {i + 1} (Szene {NEXT_OPT[i]}): {x}" for i, x in enumerate(st["artefakte"]))
+    if st["szenen"]:
+        p += "\n\nBISHER GESCHRIEBEN (unveränderlich)\n" + "\n".join(f"{i + 1}. {x['text']}" for i, x in enumerate(st["szenen"]))
+        p += "\n\nBisherige Figuren (unverändert übernehmen): " + json.dumps(st["figuren"], ensure_ascii=False)
+    p += f"\n\nAUFGABE (Stufe {s}): Schreibe genau die Szenen {a} bis {b}."
+    if s == 0:
+        p += f" Erfinde zuerst für jede Hauptfigur ein Aussehen. Variationsimpuls für Vielfalt: {', '.join(random.sample(QUIRKS, 3))}."
+    p += (f" Schlage danach 3 Optionen für das Artefakt von Szene {NEXT_OPT[s]} vor." if NEXT_OPT[s]
+          else " Das ist die letzte Stufe: gib auch den Buchtitel an.")
+    return p
+
+
+def figure_prompt(story, i):
+    return (f"{STYLE}\n\nCharacter sheet: one main character, full body, friendly neutral pose, centered, nothing else in the picture.\n"
+            f"Character: {story['figuren'][i]['beschreibung_en']}")
 
 
 def page_prompt(story, i):
-    s = story["szenen"][i]
-    others = "\n".join(f"- {n['name']}: {n['beschreibung_en']}" for n in story.get("nebenfiguren", []))
-    return (f"{STYLE}\n\nThe attached image is the character sheet of the main character. Draw exactly this character "
-            f"(same face, body shape and features) in this scene.\n"
+    s, n = story["szenen"][i], len(story["figuren"])
+    others = "\n".join(f"- {x['name']}: {x['beschreibung_en']}" for x in story.get("nebenfiguren", []))
+    objs = "\n".join(f"- {x['name']}: {x['beschreibung_en']}" for x in story.get("gegenstaende", []))
+    return (f"{STYLE}\n\nThe attached image{'s are' if n > 1 else ' is'} the character sheet{'s' if n > 1 else ''} of the main character{'s' if n > 1 else ''}. "
+            f"Draw exactly {'these characters' if n > 1 else 'this character'} (same face, body shape and features) in this scene.\n"
             f"Scene {i + 1} of {SCENES}: {s['bild_en']}"
-            + (f"\nOther recurring characters:\n{others}" if others else ""))
+            + (f"\nOther recurring characters:\n{others}" if others else "") + (f"\nRecurring objects:\n{objs}" if objs else ""))
 
 
 # ---------------------------------------------------------------- Gemini
 def gemini(model, parts, cfg=None, system=None):
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = {"contents": [{"role": "user", "parts": parts}]}
-    if system:
-        body["systemInstruction"] = {"parts": [{"text": system}]}
-    if cfg:
-        body["generationConfig"] = cfg
+    if system: body["systemInstruction"] = {"parts": [{"text": system}]}
+    if cfg: body["generationConfig"] = cfg
     for attempt in range(3):
         r = requests.post(url, headers={"x-goog-api-key": KEY}, json=body, timeout=180)
         if r.status_code in (429, 500, 503) and attempt < 2:
             time.sleep(5 * (attempt + 1)); continue
-        if r.status_code != 200:
-            raise RuntimeError(f"Gemini {r.status_code}: {r.text[:500]}")
+        if r.status_code != 200: raise RuntimeError(f"Gemini {r.status_code}: {r.text[:500]}")
         return r.json()
 
 
@@ -111,11 +141,9 @@ class Budget:
         self.used += 1
 
 
-def real_image(prompt, ref_png, budget):
+def real_image(prompt, refs, budget):
     budget.spend()
-    parts = [{"text": prompt}]
-    if ref_png:
-        parts.append({"inlineData": {"mimeType": "image/png", "data": base64.b64encode(ref_png).decode()}})
+    parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": base64.b64encode(r).decode()}} for r in refs]
     try:
         data = gemini(IMAGE_MODEL, parts, {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": "4:3"}})
     except RuntimeError as e:
@@ -128,53 +156,62 @@ def real_image(prompt, ref_png, budget):
     raise RuntimeError("Gemini lieferte kein Bild: " + json.dumps(cand)[:400])
 
 
-def real_storyboard(kids, answers):
-    data = gemini(TEXT_MODEL, [{"text": story_user_prompt(kids, answers)}], {"responseMimeType": "application/json"}, STORY_SYSTEM)
-    txt = data["candidates"][0]["content"]["parts"][0]["text"]
-    return json.loads(re.sub(r"^```(?:json)?|```$", "", txt.strip()).strip())
+# ---------------------------------------------------------------- Geschichte in Stufen
+FAKE_OPTS = [[("🗝️", "ein goldener Schlüssel"), ("🗺️", "eine alte Karte"), ("📜", "ein geheimer Brief")],
+             [("🌉", "eine wackelige Brücke"), ("🌫️", "dichter Nebel"), ("🕳️", "ein tiefes Loch")],
+             [("🪁", "ein bunter Drache"), ("🔔", "eine Zauberglocke"), ("🌈", "ein Regenbogen")],
+             [("🎶", "ein Lied"), ("🧺", "ein Korb voller Beeren"), ("💡", "eine grosse Idee")]]
 
 
-# ---------------------------------------------------------------- Fake-Modus
-def fake_storyboard(answers):
-    a = answers; n = a[1]
-    t = [f"Das ist {n}, {a[0]}. {n} lebt {a[2]}.", f"{n} kann besonders gut: {a[3]}.", f"Aber dann: {a[4]}.",
-         f"Zum Glück hilft: {a[5]}.", f"Doch leider: {a[6]}.", f"Da hatten sie eine Idee: {a[7]}.",
-         f"Zum Schluss feiern alle {a[8]}.", f"Und am Ende: {a[9]}."]
-    return {"titel": f"{n} und das grosse Abenteuer",
-            "figur": {"name": n, "beschreibung_en": f"{a[0]}, round body, big friendly eyes"},
-            "nebenfiguren": [{"name": a[5], "beschreibung_en": a[5]}],
-            "szenen": [{"text": x, "bild_en": f"The main character in scene {i + 1}: {x}"} for i, x in enumerate(t)]}
+def fake_step(st):
+    su, s, art = st["setup"], len(st["artefakte"]), st["artefakte"]
+    names = " und ".join(f["name"] for f in su["figuren"])
+    sc = [f"{names} leben {su['ort1']}. Es ist {su['wetter']}.", f"{names} haben {su['begleiter']} und {su['lieb']} dabei. Sie wollen {su['thema']}.",
+          f"Da finden sie: {art[0] if art else ''}.", f"Sie reisen {su['fort']} zu einem neuen Ort: {su['ort2']}.",
+          f"Aber dann: {art[1] if len(art) > 1 else ''}.", f"Die Wendung: {art[2] if len(art) > 2 else ''}.",
+          f"Die Lösung: {art[3] if len(art) > 3 else ''}.", "Am Ende sind alle glücklich und müde."]
+    a, b = STAGES[s]
+    out = {"szenen": [{"text": sc[i - 1], "bild_en": sc[i - 1]} for i in range(a, b + 1)],
+           "nebenfiguren": [{"name": su["begleiter"], "beschreibung_en": su["begleiter"]}], "gegenstaende": [{"name": x, "beschreibung_en": x} for x in art]}
+    if s == 0: out["figuren"] = [{"name": f["name"], "beschreibung_en": f"{f['art']}, {f['merkmal']}, friendly"} for f in su["figuren"]]
+    if NEXT_OPT[s]: out["optionen"] = [{"emoji": e, "text": t} for e, t in FAKE_OPTS[s]]
+    else: out["titel"] = f"{names} und das grosse Abenteuer"
+    return out
 
 
+def story_step(st):
+    """st = {setup, artefakte, szenen, figuren, nebenfiguren, gegenstaende}. Gibt neuen st + optionen + fertig zurück."""
+    s = len(st["artefakte"])
+    if s >= len(STAGES): raise RuntimeError("Zu viele Artefakte")
+    if FAKE: r = fake_step(st)
+    else:
+        data = gemini(TEXT_MODEL, [{"text": step_prompt(st)}], {"responseMimeType": "application/json"}, STORY_SYSTEM)
+        r = json.loads(re.sub(r"^```(?:json)?|```$", "", data["candidates"][0]["content"]["parts"][0]["text"].strip()).strip())
+    a, b = STAGES[s]
+    if len(r.get("szenen", [])) != b - a + 1: raise RuntimeError(f"Stufe {s}: {len(r.get('szenen', []))} statt {b - a + 1} Szenen")
+    new = dict(st); new["szenen"] = st["szenen"] + r["szenen"]
+    new["figuren"] = r.get("figuren") or st["figuren"]
+    for k in ("nebenfiguren", "gegenstaende"): new[k] = r.get(k, st.get(k, []))
+    if r.get("titel"): new["titel"] = r["titel"]
+    return {"state": new, "optionen": r.get("optionen", [])[:3], "fertig": NEXT_OPT[s] is None}
+
+
+# ---------------------------------------------------------------- Bilder und PDF
 def fake_image(seed, label):
     W, H = 1600, 1200
-    im = Image.new("L", (W, H), 255); d = ImageDraw.Draw(im)
-    k = seed * 7 % 5; w = 10
-    d.ellipse((1180, 80 + k * 10, 1340, 240 + k * 10), outline=0, width=w)
-    d.arc((0, 850, 1600, 1500), 180, 360, fill=0, width=w)
-    d.line((0, 1000, 1600, 1000), fill=0, width=w)
-    d.ellipse((560, 640, 1040, 960), outline=0, width=w)
-    d.ellipse((620, 340, 980, 700), outline=0, width=w)
-    d.ellipse((720, 470, 760, 510), fill=0); d.ellipse((840, 470, 880, 510), fill=0)
-    d.arc((720, 520, 880, 620), 20, 160, fill=0, width=w)
+    im = Image.new("L", (W, H), 255); d = ImageDraw.Draw(im); k = seed * 7 % 5; w = 10
+    d.ellipse((1180, 80 + k * 10, 1340, 240 + k * 10), outline=0, width=w); d.arc((0, 850, 1600, 1500), 180, 360, fill=0, width=w)
+    d.line((0, 1000, 1600, 1000), fill=0, width=w); d.ellipse((560, 640, 1040, 960), outline=0, width=w); d.ellipse((620, 340, 980, 700), outline=0, width=w)
+    d.ellipse((720, 470, 760, 510), fill=0); d.ellipse((840, 470, 880, 510), fill=0); d.arc((720, 520, 880, 620), 20, 160, fill=0, width=w)
     d.polygon([(640, 380), (660, 260), (740, 340)], outline=0, width=w); d.polygon([(860, 340), (940, 260), (960, 380)], outline=0, width=w)
-    d.text((20, 1170), label, fill=150)
-    b = io.BytesIO(); im.save(b, "PNG"); return b.getvalue()
+    d.text((20, 1170), label, fill=150); b = io.BytesIO(); im.save(b, "PNG"); return b.getvalue()
 
 
-# ---------------------------------------------------------------- Pipeline
 def lineart(png):
     """Erzwingt reine Schwarz-Weiss-Linien, damit nichts Graues den Drucker füllt."""
-    im = ImageOps.autocontrast(Image.open(io.BytesIO(png)).convert("L"))
-    im = im.point(lambda p: 255 if p > 170 else 0)
+    im = ImageOps.autocontrast(Image.open(io.BytesIO(png)).convert("L")).point(lambda p: 255 if p > 170 else 0)
     if im.width > 1800: im = im.resize((1800, round(im.height * 1800 / im.width)), Image.LANCZOS)
     b = io.BytesIO(); im.convert("L").save(b, "PNG"); return b.getvalue()
-
-
-def make_storyboard(kids, answers):
-    story = fake_storyboard(answers) if FAKE else real_storyboard(kids, answers)
-    if len(story.get("szenen", [])) != SCENES: raise RuntimeError(f"Storyboard hat {len(story.get('szenen', []))} statt {SCENES} Szenen")
-    return story
 
 
 def paint(story, kids, outdir, log=print, on_image=lambda *a: None):
@@ -182,19 +219,17 @@ def paint(story, kids, outdir, log=print, on_image=lambda *a: None):
     budget, prompts = Budget(MAX_IMAGE_CALLS), []
     (outdir / "storyboard.json").write_text(json.dumps(story, ensure_ascii=False, indent=2))
 
-    def img(prompt, ref, seed, label, fname):
+    def img(prompt, refs, seed, label, fname):
         log(f"Male: {label} …")
-        raw = fake_image(seed, label) if FAKE else real_image(prompt, ref, budget)
+        raw = fake_image(seed, label) if FAKE else real_image(prompt, refs, budget)
         png = lineart(raw); (outdir / fname).write_bytes(png)
         prompts.append(f"## {label}\n\n```\n{prompt}\n```\n")
-        (outdir / "prompts.md").write_text(f"# Prompts (Textmodell: {TEXT_MODEL}, Bildmodell: {IMAGE_MODEL}, fake={FAKE})\n\n"
-                                           f"## Storyboard-System-Prompt\n\n```\n{STORY_SYSTEM}\n```\n\n" + "\n".join(prompts))
+        (outdir / "prompts.md").write_text(f"# Prompts (Text: {TEXT_MODEL}, Bild: {IMAGE_MODEL}, fake={FAKE})\n\n## System-Prompt Geschichte\n\n```\n{STORY_SYSTEM}\n```\n\n" + "\n".join(prompts))
         on_image(label, fname, prompt); return png
 
-    fig = img(figure_prompt(story), None, 0, "Figurenkarte", "figur.png")
-    for i in range(SCENES):
-        img(page_prompt(story, i), fig, i + 1, f"Seite {i + 1}", f"seite_{i + 1}.png")
-    build_pdf(story, kids, outdir); log(f"Fertig. Bildaufrufe: {budget.used}/{budget.n}")
+    figs = [img(figure_prompt(story, i), [], i, f"Figurenkarte {story['figuren'][i]['name']}", f"figur_{i + 1}.png") for i in range(len(story["figuren"]))]
+    for i in range(SCENES): img(page_prompt(story, i), figs, i + 3, f"Seite {i + 1}", f"seite_{i + 1}.png")
+    build_pdf(story, kids, outdir, len(figs)); log(f"Fertig. Bildaufrufe: {budget.used}/{budget.n}")
 
 
 def pick_font():
@@ -206,29 +241,24 @@ def pick_font():
     return "Helvetica", "Helvetica-Bold"
 
 
-def build_pdf(story, kids, outdir):
+def build_pdf(story, kids, outdir, nfig):
     F, FB = pick_font(); W, H = 210 * mm, 297 * mm; M = 15 * mm
     c = canvas.Canvas(str(outdir / "buch.pdf"), pagesize=(W, H)); c.setTitle(story["titel"])
 
     def image(fname, y_top, max_h):
-        im = ImageReader(str(outdir / fname)); iw, ih = im.getSize()
-        w = W - 2 * M; h = w * ih / iw
+        im = ImageReader(str(outdir / fname)); iw, ih = im.getSize(); w = W - 2 * M; h = w * ih / iw
         if h > max_h: h = max_h; w = h * iw / ih
         c.drawImage(im, (W - w) / 2, y_top - h, w, h); return y_top - h
 
-    # Titelseite
     c.setFont(FB, 34)
-    for k, line in enumerate(simpleSplit(story["titel"], FB, 34, W - 2 * M)):
-        c.drawCentredString(W / 2, H - 45 * mm - k * 14 * mm, line)
-    image("figur.png", H - 95 * mm, 150 * mm)
+    for k, line in enumerate(simpleSplit(story["titel"], FB, 34, W - 2 * M)): c.drawCentredString(W / 2, H - 45 * mm - k * 14 * mm, line)
+    y = H - 85 * mm
+    for i in range(nfig): y = image(f"figur_{i + 1}.png", y, 150 * mm / nfig) - 5 * mm
     c.setFont(F, 18); c.drawCentredString(W / 2, 40 * mm, "Ein Buch von " + " und ".join(k for k in kids if k))
     c.setFont(F, 12); c.drawCentredString(W / 2, 30 * mm, datetime.date.today().strftime("%d.%m.%Y")); c.showPage()
-    # Szenen
     for i, s in enumerate(story["szenen"]):
-        y = image(f"seite_{i + 1}.png", H - M, 190 * mm) - 12 * mm
-        c.setFont(F, 22)
-        for line in simpleSplit(s["text"], F, 22, W - 2 * M - 10 * mm):
-            c.drawString(M + 5 * mm, y, line); y -= 11 * mm
+        y = image(f"seite_{i + 1}.png", H - M, 190 * mm) - 12 * mm; c.setFont(F, 22)
+        for line in simpleSplit(s["text"], F, 22, W - 2 * M - 10 * mm): c.drawString(M + 5 * mm, y, line); y -= 11 * mm
         c.setFont(F, 10); c.drawRightString(W - M, M - 5 * mm, str(i + 1)); c.showPage()
     c.setFont(FB, 40); c.drawCentredString(W / 2, H / 2, "Ende"); c.showPage(); c.save()
 
@@ -239,7 +269,7 @@ JOBS = {}
 
 def start_job(story, kids):
     jid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
-    job = JOBS[jid] = {"state": "läuft", "log": [], "images": [], "pdf": None, "error": None}
+    job = JOBS[jid] = {"state": "läuft", "log": [], "images": [], "pdf": None, "error": None, "total": len(story["figuren"]) + SCENES}
 
     def run():
         try:
@@ -261,23 +291,27 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split("?")[0]
         if p == "/": return self.send(200, (HERE / "ui.html").read_bytes(), "text/html; charset=utf-8")
-        if p == "/api/config": return self.send(200, {"fake": FAKE, "questions": QUESTIONS, "textModel": TEXT_MODEL, "imageModel": IMAGE_MODEL, "maxCalls": MAX_IMAGE_CALLS})
+        if p == "/api/config": return self.send(200, {"fake": FAKE, "catalog": CATALOG, "textModel": TEXT_MODEL, "imageModel": IMAGE_MODEL})
         if p.startswith("/api/job/"):
             j = JOBS.get(p.rsplit("/", 1)[1]); return self.send(200 if j else 404, j or {"error": "unbekannt"})
         if p.startswith("/out/"):
             f = (OUT / p[5:]).resolve()
-            if OUT.resolve() in f.parents and f.is_file():
-                return self.send(200, f.read_bytes(), "application/pdf" if f.suffix == ".pdf" else "image/png")
+            if OUT.resolve() in f.parents and f.is_file(): return self.send(200, f.read_bytes(), "application/pdf" if f.suffix == ".pdf" else "image/png")
         self.send(404, {"error": "nicht gefunden"})
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         try:
-            if self.path == "/api/storyboard": return self.send(200, make_storyboard(data["kids"], data["answers"]))
+            if self.path == "/api/step": return self.send(200, story_step(data))
             if self.path == "/api/paint": return self.send(200, {"job": start_job(data["story"], data["kids"])})
         except Exception as e:
             return self.send(500, {"error": str(e)})
         self.send(404, {"error": "nicht gefunden"})
+
+
+DEMO_SETUP = {"figuren": [{"art": "Drache", "name": "Fridolin", "merkmal": "einen Schal"}, {"art": "Eule", "name": "Nora", "merkmal": "eine Brille"}],
+              "thema": "etwas suchen und finden", "ort1": "am Meer", "ort2": "in den Bergen", "wetter": "sonniger Morgen",
+              "begleiter": "ein Schmetterling", "fort": "mit dem Ballon", "lieb": "eine Laterne"}
 
 
 def main():
@@ -287,8 +321,12 @@ def main():
         for m in r.json().get("models", []):
             if "generateContent" in m.get("supportedGenerationMethods", []): print(m["name"].replace("models/", ""))
     elif cmd == "demo":
-        kids = ["Lena", "Ben"]; story = make_storyboard(kids, DEMO); d = OUT / ("demo-" + datetime.datetime.now().strftime("%H%M%S"))
-        paint(story, kids, d); print("PDF:", d / "buch.pdf"); print("Prompts:", d / "prompts.md")
+        st = {"setup": DEMO_SETUP, "artefakte": [], "szenen": [], "figuren": [], "nebenfiguren": [], "gegenstaende": []}
+        while True:
+            r = story_step(st); st = r["state"]; print(f"Stufe {len(st['artefakte'])}: {len(st['szenen'])} Szenen, Optionen: {[o['text'] for o in r['optionen']]}")
+            if r["fertig"]: break
+            st["artefakte"] = st["artefakte"] + [r["optionen"][0]["text"]]
+        d = OUT / ("demo-" + datetime.datetime.now().strftime("%H%M%S")); paint(st, ["Lena", "Ben"], d); print("PDF:", d / "buch.pdf", "\nPrompts:", d / "prompts.md")
     else:
         print(f"Läuft auf http://localhost:8000  ({'FAKE-Modus, keine Kosten' if FAKE else 'ECHT: ' + TEXT_MODEL + ' / ' + IMAGE_MODEL})")
         ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
