@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Unser Ausmalbuch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --a:#ff7a1a; --b:#16a0a0; --ink:#26221f; --bg:#fff7e8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:22px/1.4 "Atkinson Hyperlegible",Andika,"Comic Sans MS",system-ui,sans-serif; min-height:100vh; }
+  main { max-width:900px; margin:0 auto; padding:20px; }
+  .tag { position:fixed; top:8px; right:8px; font-size:12px; background:#26221f; color:#fff; padding:2px 8px; border-radius:6px; opacity:.8; }
+  .card { background:#fff; border-radius:28px; padding:28px; box-shadow:0 6px 0 rgba(0,0,0,.08); border:4px solid var(--c,#26221f); }
+  .who { display:inline-block; background:var(--c); color:#fff; border-radius:99px; padding:4px 18px; font-size:24px; }
+  h1 { font-size:40px; margin:6px 0 10px; } h2 { font-size:28px; margin:10px 0; }
+  .q { font-size:38px; line-height:1.25; margin:14px 0 18px; } .emoji { font-size:64px; }
+  input, textarea { font:inherit; width:100%; padding:14px 18px; border:4px solid #ddd; border-radius:18px; margin:6px 0; }
+  input:focus, textarea:focus { outline:none; border-color:var(--c,var(--a)); }
+  button { font:inherit; border:0; border-radius:18px; padding:12px 24px; background:#eee; cursor:pointer; margin:5px 6px 5px 0; }
+  button.big { background:var(--c,var(--a)); color:#fff; font-size:30px; padding:16px 34px; } button:disabled { opacity:.4; }
+  .chips button { background:#fff; border:3px solid var(--c); color:var(--ink); font-size:22px; } .chips button:hover { background:var(--c); color:#fff; }
+  .dots { display:flex; gap:8px; margin-bottom:12px; } .dots i { width:18px; height:18px; border-radius:50%; background:#ddd; } .dots i.on { background:var(--a); } .dots i.now { background:var(--b); transform:scale(1.35); }
+  .scene { margin:10px 0; } .scene textarea { font-size:20px; } .row { display:flex; gap:14px; flex-wrap:wrap; } .row > * { flex:1; min-width:200px; }
+  .gal { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px; margin-top:16px; }
+  .gal figure { margin:0; background:#fff; border:3px solid #ddd; border-radius:16px; padding:8px; font-size:15px; } .gal img { width:100%; display:block; border-radius:8px; }
+  details { font-size:13px; margin-top:4px; } pre { white-space:pre-wrap; font-size:12px; background:#f5f2ea; padding:8px; border-radius:8px; }
+  .spin { display:inline-block; animation:sp 1.2s linear infinite; } @keyframes sp { to { transform:rotate(360deg); } }
+  .small { font-size:15px; color:#777; } .err { background:#ffe3e3; color:#a00; padding:12px; border-radius:12px; font-size:16px; }
+</style></head>
+<body><div class="tag" id="tag"></div><main id="app"></main>
+<script>
+const IDEAS = [
+  ["ein Drache","ein Eichhörnchen","ein Roboter"], ["Fridolin","Pünktli","Mimi"], ["in einer Höhle","auf dem Mond","im Wald"],
+  ["fliegen","sehr schnell rennen","Kuchen backen"], ["die Sonne ist weg","der Schatz ist verschwunden","ein Gewitter kommt"],
+  ["eine kluge Eule","ein Igel","ein Riese"], ["die Leiter bricht","der Wind bläst alles weg","ein Loch im Boden"],
+  ["alle helfen zusammen","eine Zauberformel","ein Seil aus Wolken"], ["mit Kuchen","mit Musik und Tanz","mit einem Feuerwerk"],
+  ["schläft glücklich ein","kuschelt sich ins Bett","träumt vom nächsten Abenteuer"]];
+const EMO = ["🐉","🏷️","🏠","⭐","⚡","🤝","💥","💡","🎉","🌙"];
+const COL = ["#ff7a1a","#16a0a0"];
+let cfg, st = {step:"start", kids:["",""], answers:[], story:null, job:null, err:null}, speak = true;
+const $ = s => document.querySelector(s), esc = t => String(t).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function say(t) { if (!speak || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; u.rate = .9; speechSynthesis.speak(u); }
+function listen() {
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return alert("Spracheingabe geht in diesem Browser nicht.");
+  const r = new R(); r.lang = "de-DE"; r.onresult = e => { $("#ans").value = e.results[0][0].transcript; }; r.start(); $("#mic").textContent = "🎤 ich höre …";
+}
+
+function render() {
+  const app = $("#app");
+  if (st.err) { app.innerHTML = `<div class="err">${esc(st.err)} <button onclick="st.err=null;render()">OK</button></div>`; return; }
+  if (st.step === "start") {
+    app.innerHTML = `<div class="card" style="--c:#26221f"><div class="emoji">📖</div><h1>Wir machen ein Ausmalbuch!</h1>
+      <p>Ihr erfindet eine Geschichte. Danach malt die KI die Bilder zum Ausmalen.</p>
+      <div class="row"><input id="k1" placeholder="Name Kind 1" value="${esc(st.kids[0])}" style="border-color:${COL[0]}"><input id="k2" placeholder="Name Kind 2" value="${esc(st.kids[1])}" style="border-color:${COL[1]}"></div>
+      <button class="big" style="--c:#26221f" onclick="begin()">Los geht's!</button></div>`;
+  } else if (st.step === "frage") {
+    const i = st.answers.length, kid = st.kids[i % 2] || "Du", c = COL[i % 2], q = cfg.questions[i];
+    app.innerHTML = `<div class="dots">${cfg.questions.map((_,k)=>`<i class="${k<i?"on":k===i?"now":""}"></i>`).join("")}</div>
+      <div class="card" style="--c:${c}"><span class="who">${esc(kid)} ist dran</span> <button onclick="speak=!speak;if(speak)say('${esc(q)}');this.textContent=speak?'🔊':'🔇'">${speak?"🔊":"🔇"}</button>
+      <div class="emoji">${EMO[i]}</div><div class="q">${esc(q)}</div>
+      <input id="ans" placeholder="Sag es, oder tippe …" onkeydown="if(event.key==='Enter')next()" autofocus>
+      <div class="chips">${IDEAS[i].map(x=>`<button onclick="$('#ans').value='${x}'">${x}</button>`).join("")}</div>
+      <div><button id="mic" onclick="listen()">🎤 sprechen</button><button class="big" onclick="next()">Weiter ➜</button></div></div>`;
+    say(q); setTimeout(()=>$("#ans")&&$("#ans").focus(), 50);
+  } else if (st.step === "schreibe") {
+    app.innerHTML = `<div class="card"><div class="emoji spin">✨</div><h1>Die KI schreibt eure Geschichte …</h1></div>`;
+  } else if (st.step === "story") {
+    const s = st.story;
+    app.innerHTML = `<div class="card" style="--c:var(--b)"><h1>Eure Geschichte</h1><div class="small">Eltern: Texte lassen sich ändern, bevor gemalt wird.</div>
+      <input id="titel" value="${esc(s.titel)}" style="font-size:30px">
+      ${s.szenen.map((x,i)=>`<div class="scene"><b>Seite ${i+1}</b><textarea rows="2" id="t${i}">${esc(x.text)}</textarea></div>`).join("")}
+      <details><summary>Wie die Figur gemalt wird (Prompt-Baustein)</summary><pre>${esc(s.figur.beschreibung_en)}</pre></details>
+      <button class="big" onclick="paint()">🎨 Bilder malen!</button></div>`;
+  } else if (st.step === "malen") {
+    const j = st.job || {images:[], log:[], state:"läuft"};
+    app.innerHTML = `<div class="card" style="--c:var(--a)"><h1>${j.state==="fertig"?"Euer Buch ist fertig! 🎉":`<span class="spin">🖌️</span> Wir malen … (${j.images.length}/9)`}</h1>
+      <div class="small">${esc((j.log||[]).slice(-1)[0]||"")}</div>
+      ${j.pdf?`<p><a href="${j.pdf}" target="_blank"><button class="big">📄 PDF öffnen</button></a></p>`:""}
+      ${j.error?`<div class="err">${esc(j.error)}</div>`:""}
+      <div class="gal">${j.images.map(m=>`<figure><img src="${m.url}"><div>${esc(m.label)}</div><details><summary>Prompt</summary><pre>${esc(m.prompt)}</pre></details></figure>`).join("")}</div></div>`;
+  }
+}
+function begin() { st.kids = [$("#k1").value.trim()||"Kind 1", $("#k2").value.trim()||"Kind 2"]; st.step = "frage"; render(); }
+function next() {
+  const v = $("#ans").value.trim(); if (!v) { $("#ans").focus(); return; }
+  st.answers.push(v);
+  if (st.answers.length < cfg.questions.length) return render();
+  st.step = "schreibe"; render();
+  post("/api/storyboard", {kids:st.kids, answers:st.answers}).then(s => { st.story = s; st.step = "story"; render(); }).catch(e => { st.err = e.message; render(); });
+}
+function paint() {
+  st.story.titel = $("#titel").value; st.story.szenen.forEach((s,i)=>s.text = $("#t"+i).value);
+  st.step = "malen"; st.job = null; render();
+  post("/api/paint", {kids:st.kids, story:st.story}).then(r => poll(r.job)).catch(e => { st.err = e.message; render(); });
+}
+function poll(id) {
+  fetch("/api/job/"+id).then(r=>r.json()).then(j => { st.job = j; render(); if (j.state === "läuft") setTimeout(()=>poll(id), 1500); });
+}
+async function post(u, b) { const r = await fetch(u, {method:"POST", body:JSON.stringify(b)}); const j = await r.json(); if (!r.ok) throw new Error(j.error||r.status); return j; }
+fetch("/api/config").then(r=>r.json()).then(c => { cfg = c; $("#tag").textContent = c.fake ? "PROTOTYP · FAKE-Modus (Platzhalter)" : `PROTOTYP · ${c.textModel} / ${c.imageModel}`; render(); });
+</script></body></html>
