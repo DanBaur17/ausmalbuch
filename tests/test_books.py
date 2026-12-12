@@ -1,0 +1,176 @@
+import re
+
+import pytest
+
+from ausmalbuch.errors import DomainError
+from ausmalbuch.fake import FakeProvider
+from ausmalbuch.books import BookService
+
+
+def pages_in_pdf(path):
+    return len(re.findall(rb"/Type\s*/Page(?!s)", path.read_bytes()))
+
+
+def paint_all_figures(svc, bid, n=2):
+    for i in range(n):
+        svc.paint_figure(bid, i)
+
+
+def test_create_validates(make_service, story):
+    svc, _ = make_service()
+    bad = dict(story, szenen=story["szenen"][:5])
+    with pytest.raises(DomainError):
+        svc.create(["Lena", "Ben"], bad)
+    with pytest.raises(DomainError):
+        svc.create(["Lena", "Ben"], dict(story, titel=" "))
+    with pytest.raises(DomainError):
+        svc.create(["Lena", "Ben"], dict(story, figuren=[]))
+
+
+def test_limit_too_small_for_book_rejected(make_service, story):
+    svc, _ = make_service(max_calls=9)          # 2 Figuren + 8 Seiten = 10
+    with pytest.raises(DomainError):
+        svc.create(["a", "b"], story)
+
+
+def test_full_flow_and_pdf(make_service, story):
+    svc, cfg = make_service()
+    bid = svc.create(["Lena", "Ben"], story)["id"]
+    paint_all_figures(svc, bid)
+    assert svc.view(bid)["status"] == "figuren"
+    svc.approve_figures(bid)
+    svc.paint_pages(bid)
+    v = svc.view(bid)
+    assert all(p["file"] for p in v["pages"]) and v["limits"]["calls"] == 10
+    svc.make_pdf(bid)
+    pdf = cfg.books_dir / bid / "buch.pdf"
+    assert pages_in_pdf(pdf) == 10                       # Titel + 8 Seiten + Ende
+    assert "seite_3" in svc.view(bid)["prompts"]
+
+
+def test_pages_need_approved_figures(make_service, story):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    with pytest.raises(DomainError):
+        svc.paint_pages(bid)
+    svc.paint_figure(bid, 0)
+    with pytest.raises(DomainError, match="fehlt noch"):
+        svc.approve_figures(bid)                         # Figur 2 fehlt
+
+
+def test_figure_rerolls_keep_room_for_pages(make_service, story):
+    svc, _ = make_service()                              # Limit 16, 8 Seiten reserviert
+    bid = svc.create(["a", "b"], story)["id"]
+    for _ in range(8):
+        svc.paint_figure(bid, 0)
+    assert svc.view(bid)["limits"]["calls"] == 8
+    assert not svc.view(bid)["figures"][0]["canPaint"]
+    with pytest.raises(DomainError, match="übrig bleiben"):
+        svc.paint_figure(bid, 0)
+
+
+def test_figures_locked_after_approval(make_service, story):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    paint_all_figures(svc, bid)
+    svc.approve_figures(bid)
+    with pytest.raises(DomainError, match="freigegeben"):
+        svc.paint_figure(bid, 0)
+
+
+def test_page_reroll_once_only(make_service, story):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    paint_all_figures(svc, bid); svc.approve_figures(bid); svc.paint_pages(bid)
+    old = svc.view(bid)["pages"][2]["file"]
+    svc.reroll_page(bid, 2)
+    v = svc.view(bid)
+    assert v["pages"][2]["file"] != old and v["pages"][2]["rerolls"] == 1 and not v["pages"][2]["canReroll"]
+    with pytest.raises(DomainError, match="schon 1× neu"):
+        svc.reroll_page(bid, 2)
+
+
+def test_reroll_before_painting_rejected(make_service, story):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    paint_all_figures(svc, bid); svc.approve_figures(bid)
+    with pytest.raises(DomainError, match="noch nicht gemalt"):
+        svc.reroll_page(bid, 0)
+
+
+def test_reroll_invalidates_pdf(make_service, story):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    paint_all_figures(svc, bid); svc.approve_figures(bid); svc.paint_pages(bid)
+    assert svc.make_pdf(bid)["pdf"] == "buch.pdf"
+    assert svc.reroll_page(bid, 0)["pdf"] is None
+
+
+def test_pdf_needs_all_pages(make_service, story):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    paint_all_figures(svc, bid); svc.approve_figures(bid)
+    with pytest.raises(DomainError):
+        svc.make_pdf(bid)
+
+
+def test_auto_retry_once_for_shaded_image(make_service, story):
+    svc, _ = make_service(FakeProvider(bad_first=1))
+    bid = svc.create(["a", "b"], story)["id"]
+    v = svc.paint_figure(bid, 0)
+    assert v["limits"]["calls"] == 2 and v["figures"][0]["warnung"] is None
+
+
+def test_auto_retry_only_once_then_warning(make_service, story):
+    svc, _ = make_service(FakeProvider(bad_first=5))
+    bid = svc.create(["a", "b"], story)["id"]
+    v = svc.paint_figure(bid, 0)
+    assert v["limits"]["calls"] == 2 and "Grau" in v["figures"][0]["warnung"]
+
+
+def test_retry_never_steals_budget_from_pages(make_service, story):
+    svc, _ = make_service(FakeProvider(bad_first=100), max_calls=10)   # alles schlecht, 1 Figur + 8 Seiten = 9, 1 Reserve
+    one = dict(story, figuren=story["figuren"][:1])
+    bid = svc.create(["a", "b"], one)["id"]
+    svc.paint_figure(bid, 0)
+    svc.approve_figures(bid)
+    svc.paint_pages(bid)
+    v = svc.view(bid)
+    assert all(p["file"] for p in v["pages"]), "jede Seite muss gemalt sein"
+    assert v["limits"]["calls"] <= 10
+
+
+def test_provider_error_is_reported_not_raised_in_background(make_service, story):
+    class Boom(FakeProvider):
+        def paint(self, *a, **k):
+            raise DomainError("Gemini 500: kaputt")
+    svc, _ = make_service(Boom())
+    bid = svc.create(["a", "b"], story)["id"]
+    v = svc.paint_figure(bid, 0)
+    assert "kaputt" in v["error"] and v["busy"] is None
+
+
+def test_busy_book_rejects_second_task(make_service, story):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    svc._busy[bid] = "Figur 1 malen"
+    with pytest.raises(DomainError, match="gerade gemalt"):
+        svc.paint_figure(bid, 1)
+
+
+def test_books_survive_restart(make_service, story):
+    svc, cfg = make_service()
+    bid = svc.create(["Lena", "Ben"], story)["id"]
+    paint_all_figures(svc, bid)
+    again = BookService(cfg, FakeProvider(), background=False)
+    assert again.view(bid)["figures"][1]["file"]
+    assert [b["id"] for b in again.list_books()] == [bid]
+    again.approve_figures(bid)
+    assert again.view(bid)["status"] == "seiten"
+
+
+def test_unknown_or_unsafe_book_id(make_service):
+    svc, _ = make_service()
+    for bad in ("gibtsnicht", "../etc"):
+        with pytest.raises(DomainError):
+            svc.view(bad)

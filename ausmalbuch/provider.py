@@ -1,0 +1,67 @@
+"""Schnittstelle zur KI. Echte Umsetzung: GeminiProvider. Für Tests und Kostenlos-Modus: FakeProvider."""
+import base64
+import json
+import re
+import time
+from typing import Protocol
+
+import requests
+
+from .config import Config
+from .errors import DomainError
+from .prompts import STORY_SYSTEM, step_prompt
+
+
+class Provider(Protocol):
+    def write_stage(self, state: dict) -> dict: ...
+    def paint(self, prompt: str, refs: list[bytes], label: str) -> bytes: ...
+
+
+class GeminiProvider:
+    BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+
+    def _call(self, model: str, parts: list, gen_cfg: dict | None = None, system: str | None = None) -> dict:
+        body: dict = {"contents": [{"role": "user", "parts": parts}]}
+        if system:
+            body["systemInstruction"] = {"parts": [{"text": system}]}
+        if gen_cfg:
+            body["generationConfig"] = gen_cfg
+        for attempt in range(3):
+            r = requests.post(f"{self.BASE}/models/{model}:generateContent", headers={"x-goog-api-key": self.cfg.gemini_key}, json=body, timeout=180)
+            if r.status_code in (429, 500, 503) and attempt < 2:
+                time.sleep(5 * (attempt + 1))
+                continue
+            if r.status_code != 200:
+                raise DomainError(f"Gemini {r.status_code}: {r.text[:400]}")
+            return r.json()
+        raise DomainError("Gemini antwortet nicht")
+
+    def write_stage(self, state: dict) -> dict:
+        data = self._call(self.cfg.text_model, [{"text": step_prompt(state)}], {"responseMimeType": "application/json"}, STORY_SYSTEM)
+        txt = data["candidates"][0]["content"]["parts"][0]["text"]
+        try:
+            return json.loads(re.sub(r"^```(?:json)?|```$", "", txt.strip()).strip())
+        except json.JSONDecodeError as e:
+            raise DomainError(f"Textmodell lieferte kein gültiges JSON: {e}") from e
+
+    def paint(self, prompt: str, refs: list[bytes], label: str) -> bytes:
+        parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": base64.b64encode(r).decode()}} for r in refs]
+        try:
+            data = self._call(self.cfg.image_model, parts, {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": "4:3"}})
+        except DomainError as e:
+            if "400" not in str(e):
+                raise
+            data = self._call(self.cfg.image_model, parts, {"responseModalities": ["TEXT", "IMAGE"]})
+        cand = (data.get("candidates") or [{}])[0]
+        for p in (cand.get("content") or {}).get("parts", []):
+            d = p.get("inlineData") or p.get("inline_data")
+            if d:
+                return base64.b64decode(d["data"])
+        raise DomainError(f"{label}: Gemini lieferte kein Bild ({json.dumps(cand)[:200]})")
+
+    def list_models(self) -> list[str]:
+        r = requests.get(f"{self.BASE}/models?pageSize=200", headers={"x-goog-api-key": self.cfg.gemini_key}, timeout=60)
+        return [m["name"].removeprefix("models/") for m in r.json().get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]

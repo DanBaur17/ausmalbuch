@@ -1,0 +1,222 @@
+"""Bücher: Ablauf Figuren -> Freigabe -> Seiten -> PDF, mit Bildlimit, Neuwürfeln und Speicherung als Ordner."""
+import copy
+import datetime
+import json
+import threading
+import uuid
+from pathlib import Path
+from typing import Callable
+
+from .config import MAX_FIGURES, SCENES, Config
+from .errors import DomainError
+from .images import check_lineart, to_lineart
+from .pdf import build_pdf
+from .prompts import figure_prompt, page_prompt
+from .provider import Provider
+
+
+class BookService:
+    def __init__(self, cfg: Config, provider: Provider, background: bool = True):
+        self.cfg, self.provider, self.background = cfg, provider, background
+        cfg.books_dir.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._cache: dict[str, dict] = {}
+        self._busy: dict[str, str] = {}
+
+    # ---------- Speicher ----------
+    def _dir(self, bid: str) -> Path:
+        d = (self.cfg.books_dir / bid).resolve()
+        if self.cfg.books_dir.resolve() not in d.parents:
+            raise DomainError("Ungültige Buch-ID.")
+        return d
+
+    def _get(self, bid: str) -> dict:
+        with self._lock:
+            if bid not in self._cache:
+                f = self._dir(bid) / "book.json"
+                if not f.is_file():
+                    raise DomainError("Buch nicht gefunden.")
+                self._cache[bid] = json.loads(f.read_text("utf-8"))
+            return self._cache[bid]
+
+    def _save(self, b: dict) -> None:
+        f = self._dir(b["id"]) / "book.json"
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(b, ensure_ascii=False, indent=1), "utf-8")
+        tmp.replace(f)
+
+    # ---------- Ansicht ----------
+    def view(self, bid: str) -> dict:
+        with self._lock:
+            b = copy.deepcopy(self._get(bid))
+            busy = self._busy.get(bid)
+        mx, calls = self.cfg.max_calls, b["calls"]
+        miss_pages = sum(1 for p in b["pages"] if not p["file"])
+        for i, f in enumerate(b["figures"]):
+            f["canPaint"] = b["status"] == "figuren" and not busy and calls + 1 + SCENES <= mx
+        for p in b["pages"]:
+            p["canReroll"] = bool(b["status"] == "seiten" and not busy and p["file"] and p["rerolls"] < self.cfg.reroll_per_page and calls + 1 <= mx)
+        b["busy"] = busy
+        b["limits"] = {"calls": calls, "max": mx, "rerollPerPage": self.cfg.reroll_per_page, "missingPages": miss_pages}
+        return b
+
+    def list_books(self) -> "list[dict]":
+        out = []
+        for f in sorted(self.cfg.books_dir.glob("*/book.json"), reverse=True):
+            b = json.loads(f.read_text("utf-8"))
+            out.append({"id": b["id"], "titel": b["story"]["titel"], "status": b["status"], "pdf": bool(b.get("pdf")), "created": b["created"]})
+        return out
+
+    # ---------- Anlegen ----------
+    def create(self, kids: list[str], story: dict) -> dict:
+        if len(story.get("szenen", [])) != SCENES:
+            raise DomainError(f"Die Geschichte braucht genau {SCENES} Szenen.")
+        if not 1 <= len(story.get("figuren", [])) <= MAX_FIGURES:
+            raise DomainError(f"Es braucht 1 bis {MAX_FIGURES} Hauptfiguren.")
+        if not story.get("titel", "").strip():
+            raise DomainError("Der Titel fehlt.")
+        if self.cfg.max_calls < len(story["figuren"]) + SCENES:
+            raise DomainError("Das Bildlimit reicht nicht für Figuren und alle Seiten.")
+        bid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+        self._dir(bid).mkdir(parents=True)
+        b = {"id": bid, "created": datetime.datetime.now().isoformat(timespec="seconds"), "kids": kids, "story": story, "status": "figuren", "calls": 0,
+             "figures": [{"file": None, "version": 0, "warnung": None} for _ in story["figuren"]],
+             "pages": [{"file": None, "version": 0, "rerolls": 0, "warnung": None} for _ in range(SCENES)],
+             "prompts": {}, "pdf": None, "error": None}
+        with self._lock:
+            self._cache[bid] = b
+            self._save(b)
+        return self.view(bid)
+
+    # ---------- Aktionen ----------
+    def paint_figure(self, bid: str, i: int) -> dict:
+        b = self._get(bid)
+        if b["status"] != "figuren":
+            raise DomainError("Die Figuren sind schon freigegeben.")
+        if not 0 <= i < len(b["figures"]):
+            raise DomainError("Diese Figur gibt es nicht.")
+        if b["calls"] + 1 + SCENES > self.cfg.max_calls:
+            raise DomainError(f"Limit erreicht: Für die {SCENES} Seiten müssen {SCENES} Bildaufrufe übrig bleiben.")
+        return self._start(bid, f"Figur {i + 1} malen", lambda: self._paint_one(bid, "figur", i))
+
+    def approve_figures(self, bid: str) -> dict:
+        with self._lock:
+            b = self._get(bid)
+            if b["status"] != "figuren":
+                raise DomainError("Die Figuren sind schon freigegeben.")
+            if self._busy.get(bid):
+                raise DomainError("Es wird gerade gemalt.")
+            if any(not f["file"] for f in b["figures"]):
+                raise DomainError("Es fehlt noch ein Bild einer Figur.")
+            b["status"], b["pdf"] = "seiten", None
+            self._save(b)
+        return self.view(bid)
+
+    def paint_pages(self, bid: str) -> dict:
+        b = self._get(bid)
+        if b["status"] != "seiten":
+            raise DomainError("Zuerst die Figuren freigeben.")
+        missing = [i for i, p in enumerate(b["pages"]) if not p["file"]]
+        if not missing:
+            raise DomainError("Alle Seiten sind schon gemalt.")
+        if b["calls"] + len(missing) > self.cfg.max_calls:
+            raise DomainError("Das Bildlimit reicht nicht für die fehlenden Seiten.")
+
+        def run():
+            for i in missing:
+                self._paint_one(bid, "seite", i)
+        return self._start(bid, "Seiten malen", run)
+
+    def reroll_page(self, bid: str, i: int) -> dict:
+        b = self._get(bid)
+        if b["status"] != "seiten":
+            raise DomainError("Zuerst die Figuren freigeben.")
+        if not 0 <= i < SCENES or not b["pages"][i]["file"]:
+            raise DomainError("Diese Seite ist noch nicht gemalt.")
+        if b["pages"][i]["rerolls"] >= self.cfg.reroll_per_page:
+            raise DomainError(f"Seite {i + 1} wurde schon {self.cfg.reroll_per_page}× neu gewürfelt.")
+        if b["calls"] + 1 > self.cfg.max_calls:
+            raise DomainError("Bildlimit erreicht.")
+        return self._start(bid, f"Seite {i + 1} neu würfeln", lambda: self._paint_one(bid, "seite", i, reroll=True))
+
+    def make_pdf(self, bid: str) -> dict:
+        with self._lock:
+            b = self._get(bid)
+            if self._busy.get(bid):
+                raise DomainError("Es wird gerade gemalt.")
+            if b["status"] != "seiten" or any(not p["file"] for p in b["pages"]):
+                raise DomainError("Das PDF gibt es erst, wenn alle Seiten gemalt sind.")
+            d = self._dir(bid)
+            build_pdf(d / "buch.pdf", b["story"]["titel"], b["kids"], [s["text"] for s in b["story"]["szenen"]],
+                      [d / f["file"] for f in b["figures"]], [d / p["file"] for p in b["pages"]])
+            b["pdf"] = "buch.pdf"
+            self._save(b)
+        return self.view(bid)
+
+    # ---------- intern ----------
+    def _start(self, bid: str, label: str, fn: Callable[[], None]) -> dict:
+        with self._lock:
+            if self._busy.get(bid):
+                raise DomainError("Es wird gerade gemalt. Bitte kurz warten.")
+            self._busy[bid] = label
+            self._get(bid)["error"] = None
+
+        def run():
+            try:
+                fn()
+            except Exception as e:  # Fehler für die Oberfläche festhalten
+                with self._lock:
+                    b = self._get(bid)
+                    b["error"] = str(e)
+                    self._save(b)
+            finally:
+                with self._lock:
+                    self._busy.pop(bid, None)
+        if self.background:
+            threading.Thread(target=run, daemon=True).start()
+        else:
+            run()
+        return self.view(bid)
+
+    def _spend(self, bid: str) -> None:
+        with self._lock:
+            b = self._get(bid)
+            if b["calls"] >= self.cfg.max_calls:
+                raise DomainError(f"Bildlimit erreicht ({self.cfg.max_calls} Aufrufe).")
+            b["calls"] += 1
+            self._save(b)
+
+    def _paint_one(self, bid: str, kind: str, i: int, reroll: bool = False) -> None:
+        with self._lock:
+            b = copy.deepcopy(self._get(bid))
+        d = self._dir(bid)
+        story = b["story"]
+        if kind == "figur":
+            prompt, refs, label = figure_prompt(story, i), [], f"Figur {i + 1}"
+            reserve = SCENES + sum(1 for k, f in enumerate(b["figures"]) if k != i and not f["file"])
+        else:
+            prompt, refs, label = page_prompt(story, i), [(d / f["file"]).read_bytes() for f in b["figures"]], f"Seite {i + 1}"
+            reserve = sum(1 for k, p in enumerate(b["pages"]) if k != i and not p["file"])
+        png, warn, tries = b"", None, 0
+        while True:
+            self._spend(bid)
+            raw = self.provider.paint(prompt, refs, label)
+            ok, why = check_lineart(raw)
+            png, warn = to_lineart(raw), (None if ok else why)
+            with self._lock:
+                calls = self._get(bid)["calls"]
+            if ok or tries >= 1 or calls + 1 + reserve > self.cfg.max_calls:
+                break
+            tries += 1          # einmal automatisch wiederholen, wenn das Bild nicht ausmalbar ist und das Limit Platz lässt
+        with self._lock:
+            b = self._get(bid)
+            entry = b["figures" if kind == "figur" else "pages"][i]
+            entry["version"] += 1
+            entry["file"] = f"{'figur' if kind == 'figur' else 'seite'}_{i + 1}_v{entry['version']}.png"
+            entry["warnung"] = warn
+            (d / entry["file"]).write_bytes(png)
+            if reroll:
+                entry["rerolls"] += 1
+            b["prompts"][f"{kind}_{i + 1}"] = prompt
+            b["pdf"] = None
+            self._save(b)

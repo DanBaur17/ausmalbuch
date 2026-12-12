@@ -1,0 +1,62 @@
+import pytest
+
+from ausmalbuch.errors import DomainError
+from ausmalbuch.fake import FakeProvider
+from ausmalbuch.prompts import STYLE, figure_prompt, page_prompt, step_prompt
+from ausmalbuch.story import new_state, story_step
+from .conftest import SETUP, full_story
+
+
+def test_story_has_eight_scenes_and_title(story):
+    assert len(story["szenen"]) == 8
+    assert story["titel"]
+    assert [f["name"] for f in story["figuren"]] == ["Fridolin", "Nora"]
+    assert len(story["artefakte"]) == 4
+
+
+def test_stage_one_only_after_stage_zero():
+    st = new_state(SETUP)
+    st["artefakte"] = ["ein Schlüssel"]          # Stufe 1 ohne Stufe 0 überspringen
+    with pytest.raises(DomainError):
+        story_step(FakeProvider(), st)
+
+
+def test_too_many_artefacts_rejected(story):
+    story["artefakte"] = story["artefakte"] + ["noch eins"]
+    with pytest.raises(DomainError):
+        story_step(FakeProvider(), story)
+
+
+def test_wrong_scene_count_from_model_is_rejected():
+    class Broken(FakeProvider):
+        def write_stage(self, state):
+            r = super().write_stage(state)
+            r["szenen"] = r["szenen"][:1]
+            return r
+    with pytest.raises(DomainError):
+        story_step(Broken(), new_state(SETUP))
+
+
+def test_step_prompt_contains_choices_and_written_scenes(story):
+    st = dict(story)
+    st["artefakte"] = story["artefakte"][:2]
+    st["szenen"] = story["szenen"][:4]
+    p = step_prompt(st)
+    assert "Fridolin" in p and story["artefakte"][0] in p and "Stufe 2" in p and "Schreibe genau die Szenen 5 bis 5" in p
+    assert story["szenen"][0]["text"] in p
+
+
+def test_page_prompt_has_style_scene_and_references(story):
+    p = page_prompt(story, 2)
+    assert p.startswith(STYLE) and "Scene 3 of 8" in p and "these characters" in p
+    assert "Recurring objects" in p
+
+
+def test_single_figure_prompt_wording():
+    s = full_story(setup={**SETUP, "figuren": SETUP["figuren"][:1]})
+    assert "this character" in page_prompt(s, 0)
+    assert "no color" in figure_prompt(s, 0)
+
+
+def test_custom_style_is_used(story):
+    assert page_prompt(story, 0, style="MEIN STIL").startswith("MEIN STIL")

@@ -1,0 +1,34 @@
+"""Geschichte in Stufen: validiert und fügt die Antwort des Textmodells zusammen."""
+from .errors import DomainError
+from .prompts import NEXT_OPT, STAGES
+from .provider import Provider
+
+
+def new_state(setup: dict) -> dict:
+    return {"setup": setup, "artefakte": [], "szenen": [], "figuren": [], "nebenfiguren": [], "gegenstaende": []}
+
+
+def story_step(provider: Provider, state: dict) -> dict:
+    """state in -> {state, optionen, fertig}. Der Aufrufer fügt das gewählte Artefakt in state['artefakte'] ein."""
+    s = len(state["artefakte"])
+    if s >= len(STAGES):
+        raise DomainError("Es sind schon alle vier Artefakte gewählt.")
+    a, b = STAGES[s]
+    if len(state["szenen"]) != a - 1:
+        raise DomainError(f"Stufe {s} erwartet {a - 1} bisherige Szenen, bekam {len(state['szenen'])}.")
+    r = provider.write_stage(state)
+    if len(r.get("szenen", [])) != b - a + 1:
+        raise DomainError(f"Stufe {s}: {len(r.get('szenen', []))} statt {b - a + 1} Szenen erhalten.")
+    new = dict(state)
+    new["szenen"] = state["szenen"] + r["szenen"]
+    new["figuren"] = r.get("figuren") or state["figuren"]
+    if not new["figuren"]:
+        raise DomainError("Das Textmodell lieferte keine Figuren.")
+    for k in ("nebenfiguren", "gegenstaende"):
+        new[k] = r.get(k, state.get(k, []))
+    if r.get("titel"):
+        new["titel"] = r["titel"]
+    fertig = NEXT_OPT[s] is None
+    if fertig and "titel" not in new:
+        raise DomainError("Das Textmodell lieferte keinen Titel.")
+    return {"state": new, "optionen": [] if fertig else r.get("optionen", [])[:3], "fertig": fertig}

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Unser Ausmalbuch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --a:#ff7a1a; --b:#16a0a0; --ink:#26221f; --bg:#fff7e8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:22px/1.4 "Atkinson Hyperlegible",Andika,"Comic Sans MS",system-ui,sans-serif; min-height:100vh; }
+  main { max-width:960px; margin:0 auto; padding:20px; }
+  .tag { position:fixed; top:8px; right:8px; font-size:12px; background:#26221f; color:#fff; padding:2px 8px; border-radius:6px; opacity:.8; z-index:5; }
+  .card { background:#fff; border-radius:28px; padding:28px; box-shadow:0 6px 0 rgba(0,0,0,.08); border:4px solid var(--c,#26221f); margin-bottom:16px; }
+  .who { display:inline-block; background:var(--c); color:#fff; border-radius:99px; padding:4px 18px; font-size:24px; }
+  h1 { font-size:38px; margin:6px 0 10px; } h2 { font-size:26px; margin:14px 0 6px; } .q { font-size:36px; line-height:1.25; margin:14px 0 18px; } .emoji { font-size:60px; }
+  input, textarea { font:inherit; width:100%; padding:14px 18px; border:4px solid #ddd; border-radius:18px; margin:6px 0; }
+  input:focus, textarea:focus { outline:none; border-color:var(--c,var(--a)); }
+  button { font:inherit; border:0; border-radius:18px; padding:12px 24px; background:#eee; cursor:pointer; margin:5px 6px 5px 0; }
+  button.big { background:var(--c,var(--a)); color:#fff; font-size:28px; padding:14px 30px; } button:disabled { opacity:.4; cursor:default; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:14px; margin:14px 0; }
+  .tile { background:#fff; border:4px solid var(--c); border-radius:22px; padding:14px 8px; font-size:20px; text-align:center; margin:0; line-height:1.2; }
+  .tile b { display:block; font-size:56px; font-weight:400; } .tile:hover { background:var(--c); color:#fff; }
+  .tiles.three { grid-template-columns:repeat(3,1fr); } @media(max-width:700px){ .tiles.three { grid-template-columns:1fr; } }
+  .dots { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; } .dots i { width:16px; height:16px; border-radius:50%; background:#ddd; } .dots i.on { background:var(--a); } .dots i.now { background:var(--b); transform:scale(1.35); }
+  .story { background:#fffbe9; border-radius:18px; padding:12px 18px; font-size:21px; margin:8px 0 14px; } .story p { margin:4px 0; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; } .row > * { flex:1; min-width:200px; }
+  .gal { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px; margin-top:14px; }
+  .gal figure { margin:0; background:#fff; border:3px solid #ddd; border-radius:16px; padding:8px; font-size:16px; } .gal img { width:100%; display:block; border-radius:8px; border:1px solid #eee; }
+  .slot { aspect-ratio:4/3; border:3px dashed #ccc; border-radius:8px; display:flex; align-items:center; justify-content:center; color:#999; font-size:18px; }
+  details { font-size:13px; margin-top:4px; } pre { white-space:pre-wrap; font-size:12px; background:#f5f2ea; padding:8px; border-radius:8px; }
+  .spin { display:inline-block; animation:sp 1.2s linear infinite; } @keyframes sp { to { transform:rotate(360deg); } }
+  .small { font-size:15px; color:#777; } .err { background:#ffe3e3; color:#a00; padding:12px; border-radius:12px; font-size:17px; margin:10px 0; } .warn { color:#b35c00; font-size:14px; }
+  .shelf button { display:block; width:100%; text-align:left; font-size:20px; background:#fff; border:3px solid #ddd; }
+</style></head>
+<body><div class="tag" id="tag"></div><main id="app"></main>
+<script>
+const COL = ["#ff7a1a","#16a0a0"], SCENES = 8;
+let CFG, CAT, st, speak = true, poller = null;
+const $ = s => document.querySelector(s), esc = t => String(t).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fresh = () => ({kids:["",""], phase:"start", i:0, turn:0, a:{}, state:null, opts:[], err:null, story:null, book:null, shelf:[]});
+const nm = k => st.a[k]?.t || "die Figur", kidOf = n => st.kids[n % 2] || "Du";
+
+const STEPS = [
+  {k:"f1art", cat:"darsteller", q:()=>"Wer ist die erste Hauptfigur?"}, {k:"f1name", text:true, q:()=>"Wie heisst "+nm("f1art")+"?"}, {k:"f1merk", cat:"merkmal", q:()=>"Was hat "+nm("f1name")+" dabei oder an?"},
+  {k:"zwei", yn:true, q:()=>"Gibt es eine zweite Hauptfigur?"},
+  {k:"f2art", cat:"darsteller", skip:()=>st.a.zwei?.t==="Nein", q:()=>"Wer ist die zweite Hauptfigur?"}, {k:"f2name", text:true, skip:()=>st.a.zwei?.t==="Nein", q:()=>"Wie heisst "+nm("f2art")+"?"},
+  {k:"f2merk", cat:"merkmal", skip:()=>st.a.zwei?.t==="Nein", q:()=>"Was hat "+nm("f2name")+" dabei oder an?"},
+  {k:"thema", cat:"thema", q:()=>"Worum geht es in eurer Geschichte?"}, {k:"ort1", cat:"ort", q:()=>"Wo beginnt die Geschichte?"},
+  {k:"ort2", cat:"ort", q:()=>"Und wohin geht die Reise?"}, {k:"wetter", cat:"wetter", q:()=>"Wie ist das Wetter?"},
+  {k:"begleiter", cat:"begleiter", q:()=>"Wer begleitet sie?"}, {k:"fort", cat:"fort", q:()=>"Wie reisen sie?"}, {k:"lieb", cat:"lieb", q:()=>"Was ist ihr Lieblingsding?"}];
+
+function say(t) { if (!speak || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; u.rate = .9; speechSynthesis.speak(u); }
+function listen(id) { const R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return alert("Spracheingabe geht in diesem Browser nicht."); const r = new R(); r.lang = "de-DE"; r.onresult = e => { $(id).value = e.results[0][0].transcript; }; r.start(); }
+const tiles = (items, fn, cls="") => `<div class="tiles ${cls}">${items.map((x,i)=>`<button class="tile" onclick="${fn}(${i})"><b>${x.e}</b>${esc(x.t)}</button>`).join("")}<button class="tile" onclick="custom('${fn}')"><b>✏️</b>Eigene Idee</button></div>`;
+const toggle = q => `<button onclick="speak=!speak;if(speak)say(${esc(JSON.stringify(q))});this.textContent=speak?'🔊':'🔇'">${speak?"🔊":"🔇"}</button>`;
+const optsFor = s => CAT[s.cat].filter(x => !(s.k === "ort2" && x.t === st.a.ort1?.t));
+const skipTo = () => { while (st.i < STEPS.length && STEPS[st.i].skip?.()) st.i++; };
+const go = (phase) => { st.phase = phase; render(); };
+
+function render() {
+  clearTimeout(poller);
+  const app = $("#app"), c = COL[st.turn % 2];
+  if (st.err) { app.innerHTML = `<div class="err">${esc(st.err)} <button onclick="st.err=null;render()">OK</button></div>`; return; }
+  if (st.phase === "start") {
+    app.innerHTML = `<div class="card" style="--c:#26221f"><div class="emoji">📖</div><h1>Wir machen ein Ausmalbuch!</h1><p>Ihr wählt, wer mitspielt und was passiert. Danach malt die KI die Bilder zum Ausmalen.</p>
+      <div class="row"><input id="k1" placeholder="Name Kind 1" value="${esc(st.kids[0])}" style="border-color:${COL[0]}"><input id="k2" placeholder="Name Kind 2" value="${esc(st.kids[1])}" style="border-color:${COL[1]}"></div>
+      <button class="big" style="--c:#26221f" onclick="begin()">Los geht's!</button></div>
+      ${st.shelf.length ? `<div class="card shelf" style="--c:#ddd"><h2>Unsere Bücher</h2>${st.shelf.map(b=>`<button onclick="openBook('${b.id}')">📗 ${esc(b.titel)} <span class="small">· ${b.pdf?"fertig":b.status==="figuren"?"Figuren":"Seiten"}</span></button>`).join("")}</div>` : ""}`;
+  } else if (st.phase === "fest") {
+    skipTo(); const s = STEPS[st.i], q = s.q(), done = STEPS.filter((x,i)=>i<st.i).length;
+    app.innerHTML = `<div class="dots">${STEPS.filter(x=>!x.skip?.()).map((x,k)=>`<i class="${k<done?"on":x===s?"now":""}"></i>`).join("")}</div>
+      <div class="card" style="--c:${c}"><span class="who">${esc(kidOf(st.turn))} ist dran</span> ${toggle(q)}<div class="q">${esc(q)}</div>
+      ${s.text ? `<input id="txt" placeholder="Name …" onkeydown="if(event.key==='Enter')okText()" autofocus><button onclick="listen('#txt')">🎤</button><button class="big" onclick="okText()">Weiter ➜</button>`
+        : s.yn ? tiles([{e:"👍",t:"Ja"},{e:"👎",t:"Nein"}], "pickFest").replace(/<button class="tile" onclick="custom.*?<\/button>/, "") : tiles(optsFor(s), "pickFest")}</div>`;
+    say(q); setTimeout(()=>$("#txt")&&$("#txt").focus(), 50);
+  } else if (st.phase === "lade") {
+    app.innerHTML = `<div class="card" style="--c:var(--b)"><div class="emoji spin">✨</div><h1>${esc(st.loadMsg||"Die KI denkt nach …")}</h1></div>`;
+  } else if (st.phase === "artefakt") {
+    const q = "Was passiert als Nächstes? Wählt etwas aus!";
+    app.innerHTML = `<div class="card" style="--c:${c}"><span class="who">${esc(kidOf(st.turn))} ist dran</span> ${toggle(q)}
+      <div class="story">${st.state.szenen.map(x=>`<p>${esc(x.text)}</p>`).join("")}</div><div class="q">${q}</div>${tiles(st.opts, "pickArt", "three")}</div>`;
+    say("Bisher: " + st.state.szenen.slice(-2).map(x=>x.text).join(" ") + " " + q + " " + st.opts.map(o=>o.text).join(", oder ") + "?");
+  } else if (st.phase === "story") {
+    const s = st.story;
+    app.innerHTML = `<div class="card" style="--c:var(--b)"><h1>Eure Geschichte</h1><div class="small">Eltern: Texte lassen sich ändern, bevor gemalt wird.</div>
+      <input id="titel" value="${esc(s.titel)}" style="font-size:30px">${s.szenen.map((x,i)=>`<div><b>Seite ${i+1}</b><textarea rows="2" id="t${i}" style="font-size:20px">${esc(x.text)}</textarea></div>`).join("")}
+      <details><summary>Aussehen der Figuren (Prompt-Baustein)</summary><pre>${esc(JSON.stringify(s.figuren,null,1))}</pre></details>
+      <button class="big" onclick="createBook()">🎨 Figuren malen!</button></div>`;
+  } else if (st.phase === "buch") { renderBook(); }
+}
+
+function renderBook() {
+  const v = st.book, L = v.limits, busy = !!v.busy, id = v.id, f = n => `/files/${id}/${n}`;
+  const fLeft = Math.max(0, L.max - SCENES - L.calls);
+  let h = `<div class="card" style="--c:var(--a)"><h1>${esc(v.story.titel)}</h1><div class="small">Bildaufrufe: ${L.calls} von ${L.max}</div>
+    ${v.error ? `<div class="err">${esc(v.error)}</div>` : ""}${busy ? `<h2><span class="spin">🖌️</span> ${esc(v.busy)} …</h2>` : ""}`;
+  if (v.status === "figuren") {
+    h += `<h2>Gefallen euch die Figuren?</h2><div class="small">Wenn nicht, einfach nochmal würfeln (noch ${fLeft}× möglich). Danach sind sie fest.</div>
+      <div class="gal">${v.figures.map((fi,i)=>`<figure>${fi.file?`<img src="${f(fi.file)}">`:`<div class="slot">noch nicht gemalt</div>`}<div><b>${esc(v.story.figuren[i].name)}</b></div>
+        ${fi.warnung?`<div class="warn">⚠ ${esc(fi.warnung)}</div>`:""}<button ${fi.canPaint?"":"disabled"} onclick="act('figuren/${i}/malen')">${fi.file?"🎲 Nochmal würfeln":"🖌️ Malen"}</button>
+        ${v.prompts["figur_"+(i+1)]?`<details><summary>Prompt</summary><pre>${esc(v.prompts["figur_"+(i+1)])}</pre></details>`:""}</figure>`).join("")}</div>
+      <button class="big" ${!busy&&v.figures.every(x=>x.file)?"":"disabled"} onclick="act('figuren/freigeben')">👍 Die sind gut, weiter</button>`;
+  } else {
+    const all = L.missingPages === 0;
+    h += `<h2>Die Seiten</h2><div class="small">Jede Seite lässt sich ${v.limits.rerollPerPage}× neu würfeln.</div>
+      <div class="gal">${v.pages.map((p,i)=>`<figure>${p.file?`<img src="${f(p.file)}">`:`<div class="slot">Seite ${i+1}</div>`}<div>${esc(v.story.szenen[i].text)}</div>
+        ${p.warnung?`<div class="warn">⚠ ${esc(p.warnung)}</div>`:""}${p.file?`<button ${p.canReroll?"":"disabled"} onclick="act('seiten/${i}/neu')">🎲 Neu würfeln${p.rerolls?" (benutzt)":""}</button>`:""}
+        ${v.prompts["seite_"+(i+1)]?`<details><summary>Prompt</summary><pre>${esc(v.prompts["seite_"+(i+1)])}</pre></details>`:""}</figure>`).join("")}</div>
+      ${!all ? `<button class="big" ${busy?"disabled":""} onclick="act('seiten/malen')">🎨 Alle Seiten malen</button>`
+        : v.pdf ? `<a href="${f(v.pdf)}" target="_blank"><button class="big">📄 PDF öffnen</button></a>` : `<button class="big" ${busy?"disabled":""} onclick="act('pdf')">📄 PDF erstellen</button>`}`;
+  }
+  h += `<div style="margin-top:14px"><button onclick="home()">⌂ Zur Startseite</button></div></div>`;
+  $("#app").innerHTML = h;
+  if (busy) poller = setTimeout(() => refreshBook(id), 1500);
+}
+
+function begin() { st.kids = [$("#k1").value.trim()||"Kind 1", $("#k2").value.trim()||"Kind 2"]; go("fest"); }
+function setFest(v) { st.a[STEPS[st.i].k] = v; st.i++; st.turn++; if (st.i >= STEPS.length) return buildSetup(); render(); }
+function pickFest(i) { const s = STEPS[st.i]; setFest(s.yn ? [{t:"Ja"},{t:"Nein"}][i] : optsFor(s)[i]); }
+function okText() { const v = $("#txt").value.trim(); if (!v) return $("#txt").focus(); setFest({t:v}); }
+function custom(fn) { const v = prompt("Eure eigene Idee:"); if (!v) return; if (fn === "pickFest") setFest({t:v}); else pickArtText(v); }
+function buildSetup() {
+  const a = st.a, f = p => ({art:a[p+"art"].t, name:a[p+"name"].t, merkmal:a[p+"merk"].t});
+  const su = {figuren:[f("f1"), ...(a.zwei.t==="Ja" ? [f("f2")] : [])], thema:a.thema.t, ort1:a.ort1.t, ort2:a.ort2.t, wetter:a.wetter.t, begleiter:a.begleiter.t, fort:a.fort.t, lieb:a.lieb.t};
+  st.state = {setup:su, artefakte:[], szenen:[], figuren:[], nebenfiguren:[], gegenstaende:[]}; stepApi("Die KI erfindet eure Figuren und beginnt die Geschichte …");
+}
+function stepApi(msg) {
+  st.loadMsg = msg; go("lade");
+  post("/api/step", st.state).then(r => { st.state = r.state; st.opts = r.optionen.map(o=>({e:o.emoji,t:o.text})); if (r.fertig) { st.story = r.state; go("story"); } else go("artefakt"); })
+    .catch(e => { st.err = e.message; render(); });
+}
+function pickArtText(t) { st.state.artefakte = [...st.state.artefakte, t]; st.turn++; stepApi("Die Geschichte geht weiter …"); }
+function pickArt(i) { pickArtText(st.opts[i].t); }
+function createBook() {
+  st.story.titel = $("#titel").value; st.story.szenen.forEach((s,i)=>s.text = $("#t"+i).value);
+  post("/api/books", {kids:st.kids, story:st.story}).then(v => { st.book = v; go("buch"); }).catch(e => { st.err = e.message; render(); });
+}
+function act(path) { post(`/api/books/${st.book.id}/${path}`).then(v => { st.book = v; render(); }).catch(e => { st.err = e.message; render(); }); }
+function refreshBook(id) { fetch(`/api/books/${id}`).then(r=>r.json()).then(v => { st.book = v; render(); }); }
+function openBook(id) { fetch(`/api/books/${id}`).then(r=>r.json()).then(v => { st.book = v; st.kids = v.kids; go("buch"); }); }
+function home() { fetch("/api/books").then(r=>r.json()).then(l => { st = Object.assign(fresh(), {kids:st.kids, shelf:l}); render(); }); }
+async function post(u, b) { const r = await fetch(u, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(b||{})}); const j = await r.json(); if (!r.ok) throw new Error(j.error||r.status); return j; }
+fetch("/api/config").then(r=>r.json()).then(c => { CFG = c; CAT = c.catalog; st = fresh(); $("#tag").textContent = c.fake ? "FAKE-Modus (Platzhalter, keine Kosten)" : `${c.textModel} / ${c.imageModel} · max ${c.maxCalls} Bilder`; home(); });
+</script></body></html>
