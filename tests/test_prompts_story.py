@@ -49,7 +49,7 @@ def test_step_prompt_contains_choices_and_written_scenes(story):
 def test_page_prompt_has_style_scene_and_references(story):
     p = page_prompt(story, 2)
     assert p.startswith(STYLE) and "Scene 3 of 8" in p and "these characters" in p
-    assert "Recurring objects" in p
+    assert "Objects in this scene" in p
 
 
 def test_single_figure_prompt_wording():
@@ -73,3 +73,16 @@ def test_rejected_options_are_passed_on_and_not_kept():
     st["abgelehnt"] = ["ein Schlüssel", "eine Karte"]
     assert "ein Schlüssel, eine Karte" in step_prompt(st)
     assert "abgelehnt" not in story_step(FakeProvider(), st)["state"]
+
+
+def test_page_prompt_lists_only_objects_of_the_scene():
+    from ausmalbuch.prompts import page_prompt
+    story = {"figuren": [{"name": "Fuchsli", "beschreibung_en": "fox"}],
+             "nebenfiguren": [{"name": "Hund", "beschreibung_en": "dog"}],
+             "gegenstaende": [{"name": "Ballon", "beschreibung_en": "balloon"}, {"name": "Spieluhr", "beschreibung_en": "music box"}],
+             "szenen": [{"text": "a", "bild_en": "b", "objekte": ["Ballon"]}, {"text": "Am Hof", "bild_en": "farm", "objekte": []},
+                        {"text": "Die Spieluhr klingt.", "bild_en": "a music box plays"}]}
+    p0, p1, p2 = (page_prompt(story, i) for i in range(3))
+    assert "balloon" in p0 and "music box" not in p0 and "dog" not in p0
+    assert "balloon" not in p1 and "Objects in this scene" not in p1
+    assert "music box" in p2 and "balloon" not in p2        # Rückfall: Namenssuche im Szenentext

@@ -43,10 +43,11 @@ Regeln:
 - Text: Hochdeutsch in Schweizer Rechtschreibung (kein ß, immer ss), 1-2 kurze Sätze pro Szene, einfache Wörter, gut vorlesbar. Figuren mit ihren Namen nennen.
 - Märchenhaft ist erlaubt, aber kein Blut, keine Gewalt. Das Ende ist gut oder tröstlich.
 - "bild_en": englisch, ein einziger konkreter Moment, höchstens 40 Wörter: Vordergrund, Hintergrund, Pose und Gesichtsausdruck. Hauptfiguren nennst du "the main characters" oder bei einer Figur "the main character". Nebenfiguren und Gegenstände beschreibst du in jeder Szene gleich wie in den Listen.
+- "objekte" pro Szene: die Namen (exakt wie in "nebenfiguren" und "gegenstaende") derer, die in genau diesem Bild zu sehen sein sollen. Nur was im Bild vorkommt, sonst leer.
 - "figuren.beschreibung_en": englisch, sehr konkret und sichtbar (Körperform, Gliedmassen, Gesicht, Merkmale). Keine Farben. Höchstens 50 Wörter. Gib jeder Figur einen eigenständigen, leicht ungewöhnlichen Look.
 - "optionen": genau 3 Artefakte für die nächste Szene. Jede Option ist etwas, das ein Kind von 5 Jahren sofort versteht und das man gut zeichnen kann: ein konkreter Gegenstand, ein Tier oder ein Ereignis (höchstens 4 Wörter, einfache Alltagswörter, keine abstrakten oder erwachsenen Ideen wie «Erinnerung», «Plan», «Geheimnis»). Sie passen klar zu Thema, Ort und Figuren der bisherigen Geschichte, sind lustig oder spannend, untereinander deutlich verschieden (z. B. ein Gegenstand, ein Tier, ein Ereignis) und führen die Geschichte voran. Je ein passendes Emoji.
 Antworte ausschliesslich mit JSON:
-{"figuren":[{"name":str,"beschreibung_en":str}],"szenen":[{"text":str,"bild_en":str}],"optionen":[{"emoji":str,"text":str}],
+{"figuren":[{"name":str,"beschreibung_en":str}],"szenen":[{"text":str,"bild_en":str,"objekte":[str]}],"optionen":[{"emoji":str,"text":str}],
  "nebenfiguren":[{"name":str,"beschreibung_en":str}],"gegenstaende":[{"name":str,"beschreibung_en":str}],"titel":str}
 "figuren" nur in Stufe 0. "optionen" nur wenn verlangt. "titel" nur in der letzten Stufe. "nebenfiguren" und "gegenstaende" immer vollständig (alles Wiederkehrende, auch Begleiter, Lieblingsgegenstand, Artefakte)."""
 
@@ -81,12 +82,23 @@ def figure_prompt(story: dict, i: int, style: str = STYLE, variation: str | None
             f"Character: {story['figuren'][i]['beschreibung_en']}" + (variation or ""))
 
 
+def _in_scene(items: list[dict], scene: dict) -> list[dict]:
+    """Nur Nebenfiguren/Gegenstände, die in dieser Szene im Bild vorkommen. Sonst malt die KI auch Dinge aus anderen Szenen mit."""
+    if "objekte" in scene:
+        wanted = {str(x).strip().lower() for x in scene["objekte"]}
+        return [x for x in items if x["name"].strip().lower() in wanted]
+    hay = (scene.get("text", "") + " " + scene.get("bild_en", "")).lower()      # ältere Bücher ohne Angabe
+    return [x for x in items if x["name"].strip().lower() in hay]
+
+
 def page_prompt(story: dict, i: int, style: str = STYLE) -> str:
     n = len(story["figuren"])
     plural = n > 1
-    others = "\n".join(f"- {x['name']}: {x['beschreibung_en']}" for x in story.get("nebenfiguren", []))
-    objs = "\n".join(f"- {x['name']}: {x['beschreibung_en']}" for x in story.get("gegenstaende", []))
+    sc = story["szenen"][i]
+    others = "\n".join(f"- {x['name']}: {x['beschreibung_en']}" for x in _in_scene(story.get("nebenfiguren", []), sc))
+    objs = "\n".join(f"- {x['name']}: {x['beschreibung_en']}" for x in _in_scene(story.get("gegenstaende", []), sc))
     return (f"{style}\n\nThe attached image{'s are' if plural else ' is'} the character sheet{'s' if plural else ''} of the main character{'s' if plural else ''}. "
             f"Draw exactly {'these characters' if plural else 'this character'} (same face, body shape and features) in this scene.\n"
             f"Scene {i + 1} of {SCENES}: {story['szenen'][i]['bild_en']}"
-            + (f"\nOther recurring characters:\n{others}" if others else "") + (f"\nRecurring objects:\n{objs}" if objs else ""))
+            + (f"\nOther characters in this scene:\n{others}" if others else "") + (f"\nObjects in this scene:\n{objs}" if objs else "")
+            + "\nDraw only what is named in this scene. Do not add any other characters or objects.")
