@@ -2,6 +2,7 @@
 import base64
 import json
 import re
+import threading
 import time
 from typing import Protocol
 
@@ -32,6 +33,12 @@ class GeminiProvider:
 
     def __init__(self, cfg: Config):
         self.cfg = cfg
+        self._local = threading.local()
+
+    def pop_usage(self) -> dict | None:
+        """Token-Verbrauch des letzten Aufrufs in diesem Thread (einmal abholbar)."""
+        u, self._local.usage = getattr(self._local, "usage", None), None
+        return u
 
     def _call(self, model: str, parts: list, gen_cfg: dict | None = None, system: str | None = None) -> dict:
         body: dict = {"contents": [{"role": "user", "parts": parts}]}
@@ -48,7 +55,10 @@ class GeminiProvider:
                 continue
             if r.status_code != 200:
                 raise DomainError(f"Gemini {r.status_code}: {r.text[:400]}")
-            return r.json()
+            data = r.json()
+            m = data.get("usageMetadata") or {}
+            self._local.usage = {"in": int(m.get("promptTokenCount", 0)), "out": int(m.get("candidatesTokenCount", 0)), "total": int(m.get("totalTokenCount", 0))}
+            return data
         raise DomainError("Gemini antwortet nicht")
 
     def write_stage(self, state: dict) -> dict:

@@ -17,6 +17,11 @@ class FakeProvider:
     def __init__(self, bad_first: int = 0):
         self.bad_left = bad_first
         self.paint_calls = 0
+        self._usage = None
+
+    def pop_usage(self):
+        u, self._usage = self._usage, None
+        return u
 
     def write_stage(self, state: dict) -> dict:
         su, s, art = state["setup"], len(state["artefakte"]), state["artefakte"]
@@ -40,6 +45,7 @@ class FakeProvider:
 
     def paint(self, prompt: str, refs: list[bytes], label: str) -> bytes:
         self.paint_calls += 1
+        self._usage = {"in": 300, "out": 1290, "total": 1590}
         seed = self.paint_calls
         W, H, w = 1600, 1200, 10
         im = Image.new("L", (W, H), 255)

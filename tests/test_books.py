@@ -198,3 +198,19 @@ def test_figure_reroll_asks_for_a_different_look(make_service, story):
     svc.paint_figure(bid, 0)
     second = svc.view(bid)["prompts"]["figur_1"]
     assert "DIFFERENT" not in first and "DIFFERENT" in second
+
+
+def test_token_usage_and_cost_are_tracked(make_service, story):
+    svc, cfg = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    paint_all_figures(svc, bid); svc.approve_figures(bid); svc.paint_pages(bid)
+    c = svc.view(bid)["cost"]
+    assert c["tokensOut"] == 10 * 1290 and c["tokensIn"] == 10 * 300       # 2 Figuren + 8 Seiten
+    pin, pout = cfg.image_prices()
+    assert c["usd"] == round((c["tokensIn"] * pin + c["tokensOut"] * pout) / 1e6, 4)
+
+
+def test_price_override():
+    from ausmalbuch.config import Config
+    assert Config(image_model="gemini-3.1-flash-image").image_prices()[1] == 60.0
+    assert Config(image_model="x", price_out=1.0).image_prices()[1] == 1.0

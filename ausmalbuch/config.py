@@ -4,6 +4,9 @@ from pathlib import Path
 
 SCENES = 8          # Seiten pro Buch
 MAX_FIGURES = 2     # Hauptfiguren pro Buch
+# Richtpreise in USD pro 1 Mio. Token (Eingabe, Bild-Ausgabe). Nur Schätzung, Google-Preisseite ist massgebend. Überschreibbar per IMAGE_PRICE_IN / IMAGE_PRICE_OUT.
+IMAGE_PRICES = {"gemini-2.5-flash-image": (0.30, 30.0), "gemini-3.1-flash-image": (0.50, 60.0)}
+DEFAULT_IMAGE_PRICE = (0.50, 60.0)
 
 
 @dataclass
@@ -16,6 +19,12 @@ class Config:
     books_dir: Path = Path("data/books")
     fake: bool = True
     app_password: str = ""       # wenn gesetzt: HTTP-Basic-Passwortschutz für alles
+    price_in: float | None = None     # USD pro 1 Mio. Eingabe-Token, None = nach Modell
+    price_out: float | None = None    # USD pro 1 Mio. Bild-Ausgabe-Token
+
+    def image_prices(self) -> tuple[float, float]:
+        d = IMAGE_PRICES.get(self.image_model, DEFAULT_IMAGE_PRICE)
+        return (self.price_in if self.price_in is not None else d[0], self.price_out if self.price_out is not None else d[1])
 
     @classmethod
     def from_env(cls, force_fake: bool = False) -> "Config":
@@ -29,4 +38,6 @@ class Config:
             books_dir=Path(os.environ.get("BOOKS_DIR", "data/books")),
             fake=force_fake or not key,
             app_password=os.environ.get("APP_PASSWORD", ""),
+            price_in=float(os.environ["IMAGE_PRICE_IN"]) if os.environ.get("IMAGE_PRICE_IN") else None,
+            price_out=float(os.environ["IMAGE_PRICE_OUT"]) if os.environ.get("IMAGE_PRICE_OUT") else None,
         )

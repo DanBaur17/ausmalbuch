@@ -58,6 +58,9 @@ class BookService:
         for p in b["pages"]:
             p["canReroll"] = bool(b["status"] == "seiten" and not busy and p["file"] and p["rerolls"] < self.cfg.reroll_per_page and calls + 1 <= mx)
         b["busy"] = busy
+        u = b.setdefault("usage", {"in": 0, "out": 0})
+        pin, pout = self.cfg.image_prices()
+        b["cost"] = {"tokensIn": u["in"], "tokensOut": u["out"], "usd": round((u["in"] * pin + u["out"] * pout) / 1e6, 4), "estimate": True}
         b["limits"] = {"calls": calls, "max": mx, "rerollPerPage": self.cfg.reroll_per_page, "missingPages": miss_pages}
         return b
 
@@ -83,7 +86,7 @@ class BookService:
         b = {"id": bid, "created": datetime.datetime.now().isoformat(timespec="seconds"), "kids": kids, "story": story, "status": "figuren", "calls": 0,
              "figures": [{"file": None, "version": 0, "warnung": None} for _ in story["figuren"]],
              "pages": [{"file": None, "version": 0, "rerolls": 0, "warnung": None} for _ in range(SCENES)],
-             "prompts": {}, "pdf": None, "pdf_bilder": None, "error": None}
+             "prompts": {}, "usage": {"in": 0, "out": 0}, "pdf": None, "pdf_bilder": None, "error": None}
         with self._lock:
             self._cache[bid] = b
             self._save(b)
@@ -215,6 +218,12 @@ class BookService:
             except Exception:
                 self._refund(bid)       # ohne Bild keine Kosten: der Aufruf zählt nicht gegen das Limit
                 raise
+            used = getattr(self.provider, "pop_usage", lambda: None)()
+            if used:
+                with self._lock:
+                    u = self._get(bid).setdefault("usage", {"in": 0, "out": 0})
+                    u["in"] += used["in"]
+                    u["out"] += used["out"]
             ok, why = check_lineart(raw)
             png, warn = to_lineart(raw), (None if ok else why)
             with self._lock:

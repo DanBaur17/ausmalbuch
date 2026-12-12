@@ -89,7 +89,7 @@ function render() {
 function renderBook() {
   const v = st.book, L = v.limits, busy = !!v.busy, id = v.id, f = n => `/files/${id}/${n}`;
   const fLeft = Math.max(0, L.max - SCENES - L.calls);
-  let h = `<div class="card" style="--c:var(--a)"><h1>${esc(v.story.titel)}</h1><div class="small">Bildaufrufe: ${L.calls} von ${L.max}</div>
+  let h = `<div class="card" style="--c:var(--a)"><h1>${esc(v.story.titel)}</h1><div class="small">Bildaufrufe: ${L.calls} von ${L.max} · Token: ${v.cost.tokensIn.toLocaleString("de-CH")} rein, ${v.cost.tokensOut.toLocaleString("de-CH")} raus · Kosten ca. ${v.cost.usd.toFixed(2)} USD (nur Bilder, Schätzung)</div>
     ${v.error ? `<div class="err">${esc(v.error)}</div>` : ""}${busy ? `<h2><span class="spin">🖌️</span> ${esc(v.busy)} …</h2>` : ""}`;
   if (v.status === "figuren") {
     h += `<h2>Gefallen euch die Figuren?</h2><div class="small">Wenn nicht, einfach nochmal würfeln (noch ${fLeft}× möglich). Danach sind sie fest.</div>
