@@ -14,6 +14,12 @@ Zwei Kinder wählen abwechselnd Figuren, Orte und Wendungen aus Bildkacheln. Die
 Konfiguration per Umgebungsvariable: `GEMINI_API_KEY`, `TEXT_MODEL` (Standard gemini-2.5-flash), `IMAGE_MODEL` (Standard gemini-2.5-flash-image), `MAX_IMAGE_CALLS` (16), `REROLL_PER_PAGE` (1), `BOOKS_DIR` (data/books).
 Die Modellnamen sind geraten: vor dem ersten Lauf mit `models` prüfen.
 
+## Deployment (Railway)
+
+`Procfile` startet `python -m ausmalbuch`. Railway setzt `PORT`, dann lauscht der Server auf 0.0.0.0.
+Variablen: `APP_PASSWORD` (Passwortschutz, Benutzername egal; mit echtem Key Pflicht), `GEMINI_API_KEY`, `BOOKS_DIR=/data/books` mit einem Volume auf `/data`, damit die Bücher einen Neustart überleben.
+Ohne `GEMINI_API_KEY` läuft der Fake-Modus.
+
 ## Ablauf
 
 1. Kacheln: 1–2 Figuren (Art, Name, Merkmal), Thema, zwei Orte, Wetter, Begleiter, Fortbewegung, Lieblingsding. Bei jedem Schritt «Eigene Idee».

@@ -15,6 +15,7 @@ class Config:
     reroll_per_page: int = 1     # wie oft eine Seite neu gewürfelt werden darf
     books_dir: Path = Path("data/books")
     fake: bool = True
+    app_password: str = ""       # wenn gesetzt: HTTP-Basic-Passwortschutz für alles
 
     @classmethod
     def from_env(cls, force_fake: bool = False) -> "Config":
@@ -27,4 +28,5 @@ class Config:
             reroll_per_page=int(os.environ.get("REROLL_PER_PAGE", cls.reroll_per_page)),
             books_dir=Path(os.environ.get("BOOKS_DIR", "data/books")),
             fake=force_fake or not key,
+            app_password=os.environ.get("APP_PASSWORD", ""),
         )

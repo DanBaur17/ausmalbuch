@@ -1,4 +1,6 @@
 """FastAPI-Server: Oberfläche, Geschichte in Stufen, Bücher."""
+import base64
+import hmac
 from pathlib import Path
 
 from fastapi import Body, FastAPI, Request
@@ -18,6 +20,21 @@ def create_app(cfg: Config, provider: Provider, background: bool = True) -> Fast
     app = FastAPI(title="Ausmalbuch")
     svc = BookService(cfg, provider, background=background)
     app.state.service = svc
+
+    if cfg.app_password:
+        @app.middleware("http")
+        async def password_gate(request: Request, call_next):
+            auth = request.headers.get("authorization", "")
+            ok = False
+            if auth.lower().startswith("basic "):
+                try:
+                    given = base64.b64decode(auth[6:]).decode("utf-8", "replace").partition(":")[2]
+                    ok = hmac.compare_digest(given.encode(), cfg.app_password.encode())
+                except ValueError:
+                    ok = False
+            if not ok:
+                return JSONResponse({"error": "Passwort nötig"}, status_code=401, headers={"WWW-Authenticate": 'Basic realm="Ausmalbuch"'})
+            return await call_next(request)
 
     @app.exception_handler(DomainError)
     async def domain_error(_: Request, e: DomainError):
