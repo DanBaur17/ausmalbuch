@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYP – Ausmalbuch-Ablauf</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#1d1d1f; --mute:#6b6b70; --line:#e2e2e6; --bg:#faf9f6; --acc:#e8590c; --ok:#2b8a3e; --bad:#c92a2a; --warn:#e67700; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 "Atkinson Hyperlegible",Andika,system-ui,sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:1100px; margin:0 auto; padding:24px 20px 80px; }
+  h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:17px; margin:0 0 10px; }
+  .proto { display:inline-block; background:var(--acc); color:#fff; font-size:12px; letter-spacing:.08em; padding:2px 8px; border-radius:4px; margin-bottom:8px; }
+  .q { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:14px 0; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; } @media(max-width:860px){ .grid{grid-template-columns:1fr;} }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  button { font:inherit; border:1px solid var(--ink); background:#fff; border-radius:8px; padding:6px 12px; cursor:pointer; margin:3px 4px 3px 0; }
+  button:hover { background:#f1efe9; } button.go { background:var(--acc); border-color:var(--acc); color:#fff; } button:disabled { opacity:.4; cursor:default; }
+  input[type=text] { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:8px; width:100%; margin:3px 0; }
+  .row { display:flex; gap:8px; align-items:center; } .row input { flex:1; } .row select { font:inherit; padding:6px; }
+  .lbl { color:var(--mute); font-size:13px; } .kv { display:grid; grid-template-columns:130px 1fr; gap:4px 10px; margin:0; }
+  .kv dt { color:var(--mute); } .kv dd { margin:0; }
+  .msg { padding:10px 12px; border-radius:8px; margin-top:10px; font-size:15px; } .msg.ok { background:#ebfbee; color:#1b5e20; } .msg.no { background:#fff0f0; color:var(--bad); } .msg.idle { background:#f4f4f6; color:var(--mute); }
+  .bar { height:12px; background:#eee; border-radius:6px; overflow:hidden; } .bar i { display:block; height:100%; background:var(--acc); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; } .chip { padding:2px 9px; border-radius:99px; font-size:13px; border:1px solid var(--line); background:#f6f6f6; }
+  .chip.fertig { background:#ebfbee; border-color:#8ce99a; } .chip.veraltet { background:#fff4e6; border-color:#ffc078; color:var(--warn); }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; } .tabs button.on { background:var(--ink); color:#fff; }
+  ol.steps { padding-left:0; list-style:none; margin:10px 0 0; } ol.steps li { padding:3px 0; } ol.steps li.done { color:var(--mute); }
+  .book { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; } @media(max-width:860px){ .book{grid-template-columns:repeat(2,1fr);} }
+  .tile { border:1px solid var(--line); border-radius:8px; padding:6px; background:#fff; font-size:12px; } .tile svg { width:100%; height:auto; display:block; }
+  .tile.old svg { opacity:.35; } .empty { aspect-ratio:4/3; border:2px dashed #ccc; border-radius:6px; display:flex; align-items:center; justify-content:center; color:var(--mute); text-align:center; }
+  details { margin-top:8px; } code { background:#f1efe9; padding:1px 5px; border-radius:4px; }
+  #print { display:none; }
+  @media print {
+    @page { size:A4; margin:15mm; }
+    body { background:#fff; } main { display:none; } #print { display:block; }
+    .bk { page-break-after:always; display:flex; flex-direction:column; height:262mm; justify-content:flex-start; }
+    .bk svg { width:100%; height:auto; border:0; } .bk .t { font-size:24pt; line-height:1.4; margin-top:10mm; } .bk h1 { font-size:36pt; margin-top:40mm; text-align:center; }
+    .bk .emp { height:150mm; border:1px dashed #999; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <span class="proto">PROTOTYP – WEGWERFCODE</span>
+  <h1>Ausmalbuch: Ablauf Gespräch → PDF</h1>
+  <div class="q">
+    <b>Frage, die dieser Prototyp beantwortet:</b> Trägt der Ablauf «Kinder erzählen → Storyboard → Figurenkarte → 8 Bilder → Buch»? Welche Aktionen sind wann erlaubt, was passiert bei Änderungen im Nachhinein, und reicht das Limit von <b>12 Bildaufrufen</b> pro Buch?<br>
+    <span class="lbl">Annahme: Bilder sind gezeichnete Platzhalter, die «KI» ist eine Textschablone (keine Netzwerkaufrufe, kein Key). Die Logik steckt im Skript-Modul <code>Flow</code> (rein, ohne DOM) und lässt sich später übernehmen. Zum Drucken: im Zustand «Buch fertig» auf «Drucken» klicken.</span>
+  </div>
+
+  <div class="grid">
+    <section class="card" id="state"></section>
+    <section class="card">
+      <h2>Freies Ausprobieren</h2>
+      <div class="lbl">Alle Knöpfe sind immer klickbar. Unzulässiges wird abgelehnt und erklärt.</div>
+      <div id="free"></div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <h2>Geführte Szenarien</h2>
+    <div class="tabs" id="tabs"></div>
+    <div id="scen"></div>
+  </section>
+
+  <section class="card" style="margin-top:16px">
+    <h2>Buch-Vorschau</h2>
+    <div class="book" id="book"></div>
+    <div style="margin-top:10px"><button class="go" id="printBtn" onclick="window.print()">Drucken / als PDF speichern</button> <span class="lbl" id="printHint"></span></div>
+  </section>
+</main>
+<div id="print"></div>
+
+<script>
+/* ===== Flow: reine Logik, kein DOM. Lässt sich 1:1 ins echte Backend übernehmen. ===== */
+const Flow = (() => {
+  const BUDGET = 12, SCENES = 8;
+  const QUESTIONS = [
+    ["figur","Wer ist die Hauptfigur? (Was für ein Wesen?)"],
+    ["name","Wie heisst sie?"],
+    ["ort","Wo wohnt sie?"],
+    ["koennen","Was kann sie besonders gut?"],
+    ["problem","Was ist das Problem?"],
+    ["helfer","Wer hilft ihr?"],
+    ["pech","Was geht beim ersten Versuch schief?"],
+    ["loesung","Was ist der Trick, der es löst?"],
+    ["fest","Wie feiern sie?"],
+    ["ende","Wie endet der Tag?"]];
+  const DEMO = ["ein kleiner Drache","Fridolin","in einer Höhle am Meer","Feuer in allen Farben spucken","die Sonne ist verschwunden","eine Eule namens Nora","die Leiter bricht auseinander","sie bauen zusammen eine Wolkenbrücke","mit Kuchen und Musik","Fridolin schläft glücklich ein"];
+  const SUGG = ["ein freundliches Eichhörnchen","Pünktli","in einem hohlen Baum","sehr schnell klettern","der Wintervorrat ist weg","ein Igel","der Ast ist zu glatt","sie rollen zusammen einen Laubhaufen","mit Nüssen und Tanz","Pünktli kuschelt sich ein"];
+  const clone = s => JSON.parse(JSON.stringify(s));
+  const name = s => (s.answers[1] || {}).text || "die Figur";
+  const look = s => (s.answers[0] || {}).text || "ein Wesen";
+
+  function initial(kids = ["Lena","Ben"]) {
+    return { phase:"erzaehlen", kids, answers:[], scenes:[], figure:{status:"keine",version:0},
+             pages:Array.from({length:SCENES},()=>({status:"offen",version:0})), calls:0 };
+  }
+  function buildScenes(a) {
+    const n=a[1].text, t=i=>a[i].text;
+    return [`Das ist ${n}, ${t(0)}. ${n} lebt ${t(2)}.`, `${n} kann besonders gut: ${t(3)}.`, `Aber dann: ${t(4)}.`,
+            `Zum Glück hilft: ${t(5)}.`, `Doch leider: ${t(6)}.`, `Da hatten sie eine Idee: ${t(7)}.`,
+            `Zum Schluss feiern alle ${t(8)}.`, `Und am Ende: ${t(9)}.`];
+  }
+  const fin = s => { if (s.answers.length === QUESTIONS.length) { s.scenes = buildScenes(s.answers); s.phase = "storyboard"; } };
+  const stale = (s, onlyIdx) => s.pages.forEach((p,i)=>{ if (p.status==="fertig" && (onlyIdx===undefined || onlyIdx===i)) p.status="veraltet"; });
+
+  function reduce(prev, a) {
+    const s = clone(prev), no = m => ({s:prev, ok:false, msg:m}), yes = m => ({s, ok:true, msg:m});
+    const spend = () => { if (s.calls >= BUDGET) return false; s.calls++; return true; };
+    switch (a.type) {
+      case "SET_KIDS": if (s.phase!=="erzaehlen"||s.answers.length) return no("Namen nur vor der ersten Antwort änderbar."); s.kids=a.kids; return yes("Namen gesetzt.");
+      case "ANSWER": {
+        if (s.phase!=="erzaehlen") return no("Das Gespräch ist schon vorbei. Geschichte jetzt im Storyboard ändern.");
+        if (!(a.text||"").trim()) return no("Leere Antwort. Das Kind muss etwas sagen (oder «KI-Vorschlag» wählen).");
+        const kid = s.kids[s.answers.length % s.kids.length];
+        s.answers.push({kid, text:a.text.trim()}); fin(s);
+        return yes(`${kid} sagt: «${a.text.trim()}»`);
+      }
+      case "SUGGEST": {
+        if (s.phase!=="erzaehlen") return no("Das Gespräch ist schon vorbei.");
+        const i=s.answers.length, kid=s.kids[i%s.kids.length];
+        s.answers.push({kid, text:SUGG[i], vorschlag:true}); fin(s);
+        return yes(`KI schlägt für ${kid} vor: «${SUGG[i]}»`);
+      }
+      case "LOAD_DEMO": { s.answers=DEMO.map((t,i)=>({kid:s.kids[i%s.kids.length],text:t})); fin(s); return yes("Demo-Geschichte übernommen (Abkürzung für Szenarien)."); }
+      case "EDIT_SCENE": {
+        if (s.phase==="erzaehlen") return no("Es gibt noch kein Storyboard.");
+        if (!a.text.trim()) return no("Leerer Szenentext.");
+        s.scenes[a.i]=a.text.trim(); let m=`Szene ${a.i+1} geändert (kostenlos).`;
+        if (s.pages[a.i].status==="fertig") { s.pages[a.i].status="veraltet"; m+=` Bild ${a.i+1} ist veraltet: neu malen kostet 1 Aufruf.`; }
+        if (s.phase==="buch") s.phase="seiten"; return yes(m);
+      }
+      case "EDIT_NAME": {
+        if (s.answers.length<2) return no("Noch kein Name vergeben.");
+        const old=name(s); s.answers[1].text=a.text.trim(); s.scenes=s.scenes.map(t=>t.split(old).join(a.text.trim()));
+        return yes(`Name «${old}» → «${a.text.trim()}» in allen Texten (kostenlos, die Bilder zeigen keinen Namen).`);
+      }
+      case "EDIT_LOOK": {
+        if (s.answers.length<1 || s.phase==="erzaehlen") return no("Erst das Storyboard abwarten.");
+        const old=look(s); s.answers[0].text=a.text.trim(); s.scenes=s.scenes.map(t=>t.split(old).join(a.text.trim()));
+        if (s.figure.status!=="keine") s.figure.status="veraltet"; stale(s);
+        if (s.phase==="seiten"||s.phase==="buch") s.phase="figur";
+        return yes(`Aussehen geändert: Figurenkarte UND alle fertigen Bilder sind veraltet. Neu malen kostet bis zu 9 Aufrufe.`);
+      }
+      case "APPROVE_STORYBOARD": if (s.phase!=="storyboard") return no("Kein Storyboard zum Freigeben."); s.phase="figur"; return yes("Storyboard freigegeben. Weiter: Figurenkarte.");
+      case "BACK_TO_STORYBOARD": if (s.phase!=="figur") return no("Zurück zum Storyboard nur aus der Figurenkarte."); s.phase="storyboard"; return yes("Zurück im Storyboard.");
+      case "GEN_FIGURE": {
+        if (s.phase!=="figur") return no("Figurenkarte gibt es erst nach Freigabe des Storyboards.");
+        if (!spend()) return no(`Limit erreicht (${BUDGET} Aufrufe). Keine neue Figurenkarte möglich.`);
+        s.figure={status:"vorschlag",version:s.figure.version+1}; return yes(`Figurenkarte Version ${s.figure.version} gemalt (Aufruf ${s.calls}/${BUDGET}).`);
+      }
+      case "APPROVE_FIGURE": {
+        if (s.phase!=="figur") return no("Hier gibt es nichts freizugeben.");
+        if (s.figure.status!=="vorschlag") return no("Zuerst eine aktuelle Figurenkarte malen lassen.");
+        s.figure.status="ok"; s.phase="seiten"; return yes("Figur freigegeben. Jetzt können die Seiten gemalt werden.");
+      }
+      case "GEN_PAGE": {
+        if (s.phase!=="seiten") return no(s.phase==="buch"?"Buch ist fertig. Erst eine Szene ändern oder «Zurück zu den Seiten».":"Seiten erst nach freigegebener Figurenkarte.");
+        if (!spend()) return no(`Limit erreicht (${BUDGET} Aufrufe). Seite ${a.i+1} bleibt wie sie ist.`);
+        const p=s.pages[a.i]; p.status="fertig"; p.version++; return yes(`Seite ${a.i+1} gemalt, Version ${p.version} (Aufruf ${s.calls}/${BUDGET}).`);
+      }
+      case "GEN_ALL": {
+        if (s.phase!=="seiten") return no("Seiten erst nach freigegebener Figurenkarte.");
+        let n=0; for (const p of s.pages) { if (p.status==="fertig") continue; if (!spend()) return {s, ok:false, msg:`Limit erreicht nach ${n} Seiten. ${s.pages.filter(x=>x.status!=="fertig").length} fehlen noch.`}; p.status="fertig"; p.version++; n++; }
+        return yes(`${n} Seiten gemalt (Aufrufe ${s.calls}/${BUDGET}).`);
+      }
+      case "FINISH": {
+        if (s.phase!=="seiten") return no("Buch fertigstellen geht erst auf der Seiten-Stufe.");
+        const bad=s.pages.map((p,i)=>p.status!=="fertig"?i+1:null).filter(Boolean);
+        if (bad.length) return no(`Seiten ${bad.join(", ")} sind noch offen oder veraltet.`);
+        s.phase="buch"; return yes("Buch fertig. Jetzt drucken.");
+      }
+      case "BACK_TO_PAGES": if (s.phase!=="buch") return no("Nur aus dem fertigen Buch."); s.phase="seiten"; return yes("Zurück bei den Seiten.");
+      case "NEW_BOOK": return {s:initial(prev.kids), ok:true, msg:"Neues Buch, alles leer."};
+    }
+    return no("Unbekannte Aktion.");
+  }
+  return { reduce, initial, QUESTIONS, BUDGET, SCENES, DEMO };
+})();
+
+/* ===== Platzhalter-Bilder (Umrisszeichnung, deterministisch pro Seed) ===== */
+function drawing(seed, scene, label) {
+  let x = (seed*7919 + scene*104729 + 12345) >>> 0;
+  const r = n => { x = (x*1664525 + 1013904223) >>> 0; return (x/4294967296)*n; };
+  const st = 'fill="#fff" stroke="#000" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"';
+  const kind = Math.floor(r(3)), cx = 200, sunX = r(1)>.5?330:70;
+  let o = `<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="300" fill="#fff"/>`;
+  o += `<circle cx="${sunX}" cy="${50+r(15)}" r="26" ${st}/>`;
+  for (let i=0;i<8;i++){ const a=i*Math.PI/4; o+=`<line x1="${sunX+36*Math.cos(a)}" y1="${60+36*Math.sin(a)}" x2="${sunX+50*Math.cos(a)}" y2="${60+50*Math.sin(a)}" stroke="#000" stroke-width="5" stroke-linecap="round"/>`; }
+  const cl = 130+r(60); o += `<g ${st}><circle cx="${cl}" cy="60" r="20"/><circle cx="${cl+24}" cy="52" r="24"/><circle cx="${cl+50}" cy="62" r="18"/></g>`;
+  o += `<path d="M0 245 Q100 ${205+r(30)} 200 235 T400 230 V300 H0Z" ${st}/>`;
+  if (scene%3===1) o += `<g ${st}><rect x="30" y="170" width="16" height="60"/><circle cx="38" cy="150" r="32"/></g>`;
+  o += `<g ${st}>`;
+  if (kind===0) o += `<path d="M170 100 L180 70 L195 95Z"/><path d="M205 95 L220 70 L230 100Z"/>`;
+  if (kind===1) o += `<circle cx="168" cy="95" r="14"/><circle cx="232" cy="95" r="14"/>`;
+  if (kind===2) o += `<line x1="200" y1="88" x2="200" y2="60"/><circle cx="200" cy="56" r="8"/>`;
+  o += `<ellipse cx="${cx}" cy="205" rx="62" ry="45"/><circle cx="${cx}" cy="130" r="40"/>`;
+  o += `<circle cx="186" cy="125" r="6" fill="#000"/><circle cx="214" cy="125" r="6" fill="#000"/><path d="M185 143 Q200 158 215 143" fill="none"/></g>`;
+  o += `<text x="10" y="292" font-size="13" fill="#999" font-family="sans-serif">${label}</text></svg>`;
+  return o;
+}
+const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ===== Seite: dünne Schale über Flow ===== */
+const PHASES = {erzaehlen:"1 · Gespräch", storyboard:"2 · Storyboard", figur:"3 · Figurenkarte", seiten:"4 · Seiten malen", buch:"5 · Buch fertig"};
+let S = Flow.initial(), last = {ok:null, msg:"Noch nichts passiert."}, scen = null, stepIdx = 0;
+
+function act(a) { const r = Flow.reduce(S, a); S = r.s; last = r; render(); return r; }
+function actFree(a) { scen = null; act(a); }
+
+function renderState() {
+  const n = S.answers.length, nq = Flow.QUESTIONS.length, p = S.pages;
+  let h = `<h2>Aktueller Zustand</h2><dl class="kv">`;
+  h += `<dt>Stufe</dt><dd><b>${PHASES[S.phase]}</b></dd>`;
+  h += `<dt>Kinder</dt><dd>${S.kids.map(esc).join(" und ")}</dd>`;
+  h += `<dt>Gespräch</dt><dd>${n} von ${nq} Fragen${S.phase==="erzaehlen"?` · dran ist <b>${esc(S.kids[n%S.kids.length])}</b>:<br><i>${esc(Flow.QUESTIONS[n][1])}</i>`:" · abgeschlossen"}</dd>`;
+  h += `<dt>Figurenkarte</dt><dd>${S.figure.status}${S.figure.version?` (Version ${S.figure.version})`:""}</dd>`;
+  h += `<dt>Seiten</dt><dd><div class="chips">${p.map((x,i)=>`<span class="chip ${x.status}">${i+1}: ${x.status}${x.version>1?` v${x.version}`:""}</span>`).join("")}</div></dd>`;
+  h += `<dt>Bildaufrufe</dt><dd>${S.calls} / ${Flow.BUDGET}<div class="bar"><i style="width:${S.calls/Flow.BUDGET*100}%"></i></div></dd></dl>`;
+  if (n) h += `<details${S.phase==="erzaehlen"?" open":""}><summary>Antworten der Kinder</summary><ol>${S.answers.map((a,i)=>`<li><span class="lbl">${esc(Flow.QUESTIONS[i][1])}</span><br>${esc(a.kid)}: «${esc(a.text)}»${a.vorschlag?" <span class='lbl'>(KI-Vorschlag)</span>":""}</li>`).join("")}</ol></details>`;
+  if (S.scenes.length) h += `<details open><summary>Storyboard</summary><ol>${S.scenes.map(t=>`<li>${esc(t)}</li>`).join("")}</ol></details>`;
+  h += `<div class="msg ${last.ok===null?"idle":last.ok?"ok":"no"}">${last.ok===false?"⛔ Abgelehnt: ":last.ok?"✓ ":""}${esc(last.msg)}</div>`;
+  document.getElementById("state").innerHTML = h;
+}
+
+function renderFree() {
+  const sceneOpts = Array.from({length:8},(_,i)=>`<option value="${i}">${i+1}</option>`).join("");
+  document.getElementById("free").innerHTML = `
+    <h2 style="margin-top:12px">Gespräch</h2>
+    <div class="row"><input type="text" id="kid1" value="${esc(S.kids[0])}"><input type="text" id="kid2" value="${esc(S.kids[1]||"")}"><button onclick="actFree({type:'SET_KIDS',kids:[v('kid1'),v('kid2')]})">Namen</button></div>
+    <div class="row"><input type="text" id="ans" placeholder="Was sagt das Kind?" onkeydown="if(event.key==='Enter')document.getElementById('ansBtn').click()"><button id="ansBtn" class="go" onclick="actFree({type:'ANSWER',text:v('ans')})">Antwort</button></div>
+    <button onclick="actFree({type:'SUGGEST'})">KI-Vorschlag</button><button onclick="actFree({type:'LOAD_DEMO'})">Demo-Geschichte laden</button>
+    <h2 style="margin-top:12px">Storyboard</h2>
+    <div class="row"><select id="si">${sceneOpts}</select><input type="text" id="st" placeholder="Neuer Text der Szene"><button onclick="actFree({type:'EDIT_SCENE',i:+v('si'),text:v('st')})">Szene ändern</button></div>
+    <div class="row"><input type="text" id="nm" placeholder="Neuer Name"><button onclick="actFree({type:'EDIT_NAME',text:v('nm')})">Name ändern</button></div>
+    <div class="row"><input type="text" id="lk" placeholder="Neues Aussehen (z.B. ein grosser Hase)"><button onclick="actFree({type:'EDIT_LOOK',text:v('lk')})">Aussehen ändern</button></div>
+    <button class="go" onclick="actFree({type:'APPROVE_STORYBOARD'})">Storyboard freigeben</button><button onclick="actFree({type:'BACK_TO_STORYBOARD'})">Zurück zum Storyboard</button>
+    <h2 style="margin-top:12px">Figur und Seiten</h2>
+    <button onclick="actFree({type:'GEN_FIGURE'})">Figurenkarte malen / neu würfeln</button><button class="go" onclick="actFree({type:'APPROVE_FIGURE'})">Figur freigeben</button><br>
+    <div class="row"><select id="pi">${sceneOpts}</select><button onclick="actFree({type:'GEN_PAGE',i:+v('pi')})">Seite malen / neu würfeln</button><button onclick="actFree({type:'GEN_ALL'})">Alle fehlenden Seiten</button></div>
+    <button class="go" onclick="actFree({type:'FINISH'})">Buch fertigstellen</button><button onclick="actFree({type:'BACK_TO_PAGES'})">Zurück zu den Seiten</button><button onclick="actFree({type:'NEW_BOOK'})">Neues Buch</button>`;
+}
+const v = id => document.getElementById(id).value;
+
+const D = Flow.DEMO;
+const answerSteps = D.map((t,i)=>({label:`${["Lena","Ben"][i%2]} sagt: «${t}»`, a:{type:"ANSWER",text:t}}));
+const SCEN = [
+  { title:"Alles läuft", desc:"Normalfall: zwei Kinder wechseln sich ab, am Ende liegt ein Buch vor. Achte darauf, wie viele der 12 Aufrufe übrig bleiben.",
+    steps:[...answerSteps,
+      {label:"Storyboard freigeben", a:{type:"APPROVE_STORYBOARD"}},{label:"Figurenkarte malen", a:{type:"GEN_FIGURE"}},{label:"Figur freigeben", a:{type:"APPROVE_FIGURE"}},
+      {label:"Alle 8 Seiten malen", a:{type:"GEN_ALL"}},{label:"Buch fertigstellen", a:{type:"FINISH"}}] },
+  { title:"Würfeln bis das Limit greift", desc:"Die Figur gefällt nicht, die Kinder wollen neu würfeln. Wo ist die Grenze, und was bleibt dann für die Seiten übrig?",
+    steps:[{label:"Demo-Geschichte laden", a:{type:"LOAD_DEMO"}},{label:"Storyboard freigeben", a:{type:"APPROVE_STORYBOARD"}},
+      {label:"Figur malen (1)", a:{type:"GEN_FIGURE"}},{label:"Nochmal (2)", a:{type:"GEN_FIGURE"}},{label:"Nochmal (3)", a:{type:"GEN_FIGURE"}},{label:"Nochmal (4)", a:{type:"GEN_FIGURE"}},
+      {label:"Figur freigeben", a:{type:"APPROVE_FIGURE"}},{label:"Alle Seiten malen: reicht es?", a:{type:"GEN_ALL"}},
+      {label:"Buch fertigstellen: geht das?", a:{type:"FINISH"}}] },
+  { title:"Unzulässig und nachträglich ändern", desc:"Reihenfolge verletzen, dann nachträglich ändern. Welche Änderung ist gratis, welche teuer? Achte auf «veraltet».",
+    steps:[{label:"Seite malen ohne Figur (soll scheitern)", a:{type:"GEN_PAGE",i:0}},{label:"Demo-Geschichte laden", a:{type:"LOAD_DEMO"}},
+      {label:"Noch eine Antwort geben (soll scheitern)", a:{type:"ANSWER",text:"noch was"}},{label:"Storyboard freigeben", a:{type:"APPROVE_STORYBOARD"}},
+      {label:"Figur malen", a:{type:"GEN_FIGURE"}},{label:"Figur freigeben", a:{type:"APPROVE_FIGURE"}},{label:"Alle Seiten malen", a:{type:"GEN_ALL"}},{label:"Buch fertigstellen", a:{type:"FINISH"}},
+      {label:"Name ändern: Fridolin → Funki", a:{type:"EDIT_NAME",text:"Funki"}},
+      {label:"Szene 3 umschreiben", a:{type:"EDIT_SCENE",i:2,text:"Plötzlich regnet es Bonbons."}},{label:"Buch fertigstellen (soll scheitern)", a:{type:"FINISH"}},
+      {label:"Seite 3 neu malen", a:{type:"GEN_PAGE",i:2}},{label:"Buch fertigstellen", a:{type:"FINISH"}},
+      {label:"Aussehen ändern: «ein grosser Hase»", a:{type:"EDIT_LOOK",text:"ein grosser Hase"}},{label:"Alle Seiten neu: reicht das Limit?", a:{type:"GEN_ALL"}}] }
+];
+function pick(i) { scen = i; stepIdx = 0; S = Flow.initial(); last = {ok:null,msg:"Szenario gestartet, Zustand zurückgesetzt."}; render(); }
+function step() { const st = SCEN[scen].steps[stepIdx]; stepIdx++; act(st.a); }
+function renderScen() {
+  document.getElementById("tabs").innerHTML = SCEN.map((s,i)=>`<button class="${scen===i?"on":""}" onclick="pick(${i})">${i+1}. ${esc(s.title)}</button>`).join("");
+  const el = document.getElementById("scen");
+  if (scen===null) { el.innerHTML = `<span class="lbl">Wähle ein Szenario. Es setzt alles zurück und führt dich Knopf für Knopf durch.</span>`; return; }
+  const sc = SCEN[scen];
+  el.innerHTML = `<p>${esc(sc.desc)}</p><ol class="steps">${sc.steps.map((st,i)=>`<li class="${i<stepIdx?"done":""}">${i<stepIdx?"✓ ":""}${i===stepIdx?`<button class="go" onclick="step()">${esc(st.label)}</button>`:esc(st.label)}</li>`).join("")}</ol>`;
+}
+
+function renderBook() {
+  const tile = (inner, cap, cls="") => `<div class="tile ${cls}">${inner}<div>${esc(cap)}</div></div>`;
+  const f = S.figure, tiles = [];
+  tiles.push(tile(f.status==="keine"?`<div class="empty">Titelseite<br>(Figurenkarte fehlt)</div>`:drawing(f.version,0,`Figur v${f.version}`), "Titel", f.status==="veraltet"?"old":""));
+  S.pages.forEach((p,i)=>tiles.push(tile(p.status==="offen"?`<div class="empty">noch nicht gemalt</div>`:drawing(p.version,i+1,`Szene ${i+1} · v${p.version}`), S.scenes[i]||`Szene ${i+1}`, p.status==="veraltet"?"old":"")));
+  tiles.push(tile(`<div class="empty" style="font-size:28px">Ende</div>`,"Ende"));
+  document.getElementById("book").innerHTML = tiles.join("");
+  const b = S.phase==="buch"; document.getElementById("printBtn").disabled = !b;
+  document.getElementById("printHint").textContent = b ? "" : "Erst im Zustand «Buch fertig» möglich.";
+  document.getElementById("print").innerHTML = b ? [
+    `<div class="bk"><h1>${esc(S.answers[1].text)} und das Abenteuer</h1><div style="text-align:center;font-size:20pt;margin-top:12mm">Ein Buch von ${S.kids.map(esc).join(" und ")}</div></div>`,
+    ...S.pages.map((p,i)=>`<div class="bk">${drawing(p.version,i+1,"")}<div class="t">${esc(S.scenes[i])}</div></div>`),
+    `<div class="bk"><h1>Ende</h1></div>`].join("") : "";
+}
+function render() { renderState(); renderFree(); renderScen(); renderBook(); }
+render();
+</script>
+</body>
+</html>
