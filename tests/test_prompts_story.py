@@ -95,3 +95,28 @@ def test_rejected_options_tolerate_garbage():
                     "wetter": "w", "begleiter": "b", "fort": "f", "lieb": "l"})
     st["abgelehnt"] = [None, "ein Ball"]
     assert "ein Ball" in step_prompt(st) and "None" not in step_prompt(st)
+
+
+def test_new_options_at_every_stage():
+    """Bei jeder der vier Artefakt-Stufen: mehrfach «Andere Vorschläge» (wie die Oberfläche: Zustand vor dem Schritt + abgelehnte Optionen), dann wählen."""
+    from ausmalbuch.fake import FakeProvider
+    from ausmalbuch.story import new_state, story_step
+    from tests.conftest import SETUP
+    fp, st, stages = FakeProvider(), new_state(SETUP), 0
+    while True:
+        prev = {**st}
+        r = story_step(fp, st)
+        for _ in range(3):
+            shown = [o["text"] for o in r["optionen"]]
+            if not shown:
+                break
+            again = {**prev, "abgelehnt": [*prev.get("abgelehnt", []), *shown]}
+            r = story_step(fp, again)
+            assert "abgelehnt" not in r["state"] and len(r["optionen"]) == 3
+            prev = again
+        st = r["state"]
+        if r["fertig"]:
+            break
+        st["artefakte"] = st["artefakte"] + [r["optionen"][0]["text"]]
+        stages += 1
+    assert stages == 4

@@ -81,3 +81,7 @@ def test_background_painting_can_be_polled(tmp_path):
             break
         time.sleep(0.05)
     assert all(p["file"] for p in v["pages"]) and v["error"] is None
+
+
+def test_index_is_never_cached(client):
+    assert client.get("/").headers["cache-control"] == "no-store"

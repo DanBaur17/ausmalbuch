@@ -42,7 +42,7 @@ def create_app(cfg: Config, provider: Provider, background: bool = True) -> Fast
 
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})    # sonst läuft auf dem Handy nach einem Update noch die alte Seite
 
     @app.get("/api/config")
     def config():
