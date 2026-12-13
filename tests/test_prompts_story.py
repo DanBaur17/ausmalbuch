@@ -1,0 +1,122 @@
+import pytest
+
+from ausmalbuch.errors import DomainError
+from ausmalbuch.fake import FakeProvider
+from ausmalbuch.prompts import STYLE, figure_prompt, page_prompt, step_prompt
+from ausmalbuch.story import new_state, story_step
+from .conftest import SETUP, full_story
+
+
+def test_story_has_eight_scenes_and_title(story):
+    assert len(story["szenen"]) == 8
+    assert story["titel"]
+    assert [f["name"] for f in story["figuren"]] == ["Fridolin", "Nora"]
+    assert len(story["artefakte"]) == 4
+
+
+def test_stage_one_only_after_stage_zero():
+    st = new_state(SETUP)
+    st["artefakte"] = ["ein Schlüssel"]          # Stufe 1 ohne Stufe 0 überspringen
+    with pytest.raises(DomainError):
+        story_step(FakeProvider(), st)
+
+
+def test_too_many_artefacts_rejected(story):
+    story["artefakte"] = story["artefakte"] + ["noch eins"]
+    with pytest.raises(DomainError):
+        story_step(FakeProvider(), story)
+
+
+def test_wrong_scene_count_from_model_is_rejected():
+    class Broken(FakeProvider):
+        def write_stage(self, state):
+            r = super().write_stage(state)
+            r["szenen"] = r["szenen"][:1]
+            return r
+    with pytest.raises(DomainError):
+        story_step(Broken(), new_state(SETUP))
+
+
+def test_step_prompt_contains_choices_and_written_scenes(story):
+    st = dict(story)
+    st["artefakte"] = story["artefakte"][:2]
+    st["szenen"] = story["szenen"][:4]
+    p = step_prompt(st)
+    assert "Fridolin" in p and story["artefakte"][0] in p and "Stufe 2" in p and "Schreibe genau die Szenen 5 bis 5" in p
+    assert story["szenen"][0]["text"] in p
+
+
+def test_page_prompt_has_style_scene_and_references(story):
+    p = page_prompt(story, 2)
+    assert p.startswith(STYLE) and "Scene 3 of 8" in p and "these characters" in p
+    assert "Objects in this scene" in p
+
+
+def test_single_figure_prompt_wording():
+    s = full_story(setup={**SETUP, "figuren": SETUP["figuren"][:1]})
+    assert "this character" in page_prompt(s, 0)
+    assert "no color" in figure_prompt(s, 0)
+
+
+def test_custom_style_is_used(story):
+    assert page_prompt(story, 0, style="MEIN STIL").startswith("MEIN STIL")
+
+
+def test_rejected_options_are_passed_on_and_not_kept():
+    from ausmalbuch.fake import FakeProvider
+    from ausmalbuch.prompts import step_prompt
+    from ausmalbuch.story import new_state, story_step
+    su = {"figuren": [{"art": "Fuchs", "name": "Fuchsli", "merkmal": "einen Schal"}], "thema": "t", "ort1": "o1", "ort2": "o2",
+          "wetter": "w", "begleiter": "b", "fort": "f", "lieb": "l"}
+    st = new_state(su)
+    assert "GEFALLEN DEN KINDERN NICHT" not in step_prompt(st)
+    st["abgelehnt"] = ["ein Schlüssel", "eine Karte"]
+    assert "ein Schlüssel, eine Karte" in step_prompt(st)
+    assert "abgelehnt" not in story_step(FakeProvider(), st)["state"]
+
+
+def test_page_prompt_lists_only_objects_of_the_scene():
+    from ausmalbuch.prompts import page_prompt
+    story = {"figuren": [{"name": "Fuchsli", "beschreibung_en": "fox"}],
+             "nebenfiguren": [{"name": "Hund", "beschreibung_en": "dog"}],
+             "gegenstaende": [{"name": "Ballon", "beschreibung_en": "balloon"}, {"name": "Spieluhr", "beschreibung_en": "music box"}],
+             "szenen": [{"text": "a", "bild_en": "b", "objekte": ["Ballon"]}, {"text": "Am Hof", "bild_en": "farm", "objekte": []},
+                        {"text": "Die Spieluhr klingt.", "bild_en": "a music box plays"}]}
+    p0, p1, p2 = (page_prompt(story, i) for i in range(3))
+    assert "balloon" in p0 and "music box" not in p0 and "dog" not in p0
+    assert "balloon" not in p1 and "Objects in this scene" not in p1
+    assert "music box" in p2 and "balloon" not in p2        # Rückfall: Namenssuche im Szenentext
+
+
+def test_rejected_options_tolerate_garbage():
+    from ausmalbuch.prompts import step_prompt
+    from ausmalbuch.story import new_state
+    st = new_state({"figuren": [{"art": "Fuchs", "name": "F", "merkmal": "m"}], "thema": "t", "ort1": "a", "ort2": "b",
+                    "wetter": "w", "begleiter": "b", "fort": "f", "lieb": "l"})
+    st["abgelehnt"] = [None, "ein Ball"]
+    assert "ein Ball" in step_prompt(st) and "None" not in step_prompt(st)
+
+
+def test_new_options_at_every_stage():
+    """Bei jeder der vier Artefakt-Stufen: mehrfach «Andere Vorschläge» (wie die Oberfläche: Zustand vor dem Schritt + abgelehnte Optionen), dann wählen."""
+    from ausmalbuch.fake import FakeProvider
+    from ausmalbuch.story import new_state, story_step
+    from tests.conftest import SETUP
+    fp, st, stages = FakeProvider(), new_state(SETUP), 0
+    while True:
+        prev = {**st}
+        r = story_step(fp, st)
+        for _ in range(3):
+            shown = [o["text"] for o in r["optionen"]]
+            if not shown:
+                break
+            again = {**prev, "abgelehnt": [*prev.get("abgelehnt", []), *shown]}
+            r = story_step(fp, again)
+            assert "abgelehnt" not in r["state"] and len(r["optionen"]) == 3
+            prev = again
+        st = r["state"]
+        if r["fertig"]:
+            break
+        st["artefakte"] = st["artefakte"] + [r["optionen"][0]["text"]]
+        stages += 1
+    assert stages == 4
