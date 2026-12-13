@@ -127,7 +127,7 @@ function stepApi(msg) {
   post("/api/step", st.state).then(r => { st.state = r.state; st.opts = r.optionen.map(o=>({e:o.emoji,t:o.text})); if (r.fertig) { st.story = r.state; go("story"); } else go("artefakt"); })
     .catch(e => { st.err = e.message; render(); });
 }
-function reopt() { st.state = {...st.prev, abgelehnt: st.opts.map(o => o.text)}; stepApi("Die KI sucht andere Vorschläge …"); }
+function reopt() { st.state = {...st.prev, abgelehnt: [...(st.prev.abgelehnt || []), ...st.opts.map(o => o.t)]}; stepApi("Die KI sucht andere Vorschläge …"); }
 function pickArtText(t) { st.state.artefakte = [...st.state.artefakte, t]; st.turn++; stepApi("Die Geschichte geht weiter …"); }
 function pickArt(i) { pickArtText(st.opts[i].t); }
 function createBook() {

@@ -67,8 +67,9 @@ def step_prompt(state: dict) -> str:
     if state["szenen"]:
         p += "\n\nBISHER GESCHRIEBEN (unveränderlich)\n" + "\n".join(f"{i + 1}. {x['text']}" for i, x in enumerate(state["szenen"]))
         p += "\n\nBisherige Figuren (unverändert übernehmen): " + json.dumps(state["figuren"], ensure_ascii=False)
-    if state.get("abgelehnt"):
-        p += "\n\nDIESE OPTIONEN GEFALLEN DEN KINDERN NICHT, schlage völlig andere vor: " + ", ".join(state["abgelehnt"])
+    rejected = [str(x) for x in state.get("abgelehnt") or [] if x]
+    if rejected:
+        p += "\n\nDIESE OPTIONEN GEFALLEN DEN KINDERN NICHT, schlage völlig andere vor: " + ", ".join(rejected)
     p += f"\n\nAUFGABE (Stufe {s}): Schreibe genau die Szenen {a} bis {b}."
     if s == 0:
         p += f" Erfinde zuerst für jede Hauptfigur ein Aussehen. Variationsimpuls für Vielfalt: {', '.join(random.sample(QUIRKS, 3))}."

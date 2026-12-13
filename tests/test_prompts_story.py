@@ -86,3 +86,12 @@ def test_page_prompt_lists_only_objects_of_the_scene():
     assert "balloon" in p0 and "music box" not in p0 and "dog" not in p0
     assert "balloon" not in p1 and "Objects in this scene" not in p1
     assert "music box" in p2 and "balloon" not in p2        # Rückfall: Namenssuche im Szenentext
+
+
+def test_rejected_options_tolerate_garbage():
+    from ausmalbuch.prompts import step_prompt
+    from ausmalbuch.story import new_state
+    st = new_state({"figuren": [{"art": "Fuchs", "name": "F", "merkmal": "m"}], "thema": "t", "ort1": "a", "ort2": "b",
+                    "wetter": "w", "begleiter": "b", "fort": "f", "lieb": "l"})
+    st["abgelehnt"] = [None, "ein Ball"]
+    assert "ein Ball" in step_prompt(st) and "None" not in step_prompt(st)
