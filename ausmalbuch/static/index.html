@@ -141,12 +141,19 @@ function costBox(v) {
 }
 function createBook() {
   st.story.titel = $("#titel").value; st.story.szenen.forEach((s,i)=>s.text = $("#t"+i).value);
-  post("/api/books", {kids:st.kids, story:st.story, textUsage:st.textUsage}).then(v => { st.book = v; go("buch"); }).catch(e => { st.err = e.message; render(); });
+  post("/api/books", {kids:st.kids, story:st.story, textUsage:st.textUsage}).then(v => { rememberBook(v.id); st.book = v; go("buch"); }).catch(e => { st.err = e.message; render(); });
 }
 function act(path) { post(`/api/books/${st.book.id}/${path}`).then(v => { st.book = v; render(); }).catch(e => { st.err = e.message; render(); }); }
 function refreshBook(id) { fetch(`/api/books/${id}`).then(r=>r.json()).then(v => { st.book = v; render(); }); }
 function openBook(id) { fetch(`/api/books/${id}`).then(r=>r.json()).then(v => { st.book = v; st.kids = v.kids; go("buch"); }); }
-function home() { fetch("/api/books").then(r=>r.json()).then(l => { st = Object.assign(fresh(), {kids:st.kids, shelf:l}); render(); }); }
+// Jedes Gerät merkt sich nur seine eigenen Bücher (andere Familien sehen sie nicht).
+const myIds = () => { try { return JSON.parse(localStorage.getItem("ausmalbuch-books") || "[]"); } catch (e) { return []; } };
+const rememberBook = id => localStorage.setItem("ausmalbuch-books", JSON.stringify([id, ...myIds().filter(x => x !== id)].slice(0, 30)));
+async function home() {
+  const shelf = [];
+  for (const id of myIds()) { try { const r = await fetch(`/api/books/${id}`); if (r.ok) { const v = await r.json(); shelf.push({id, titel:v.story.titel, status:v.status, pdf:!!v.pdf}); } } catch (e) {} }
+  st = Object.assign(fresh(), {kids:st.kids, shelf}); render();
+}
 async function post(u, b) { const r = await fetch(u, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(b||{})}); const j = await r.json(); if (!r.ok) throw new Error(j.error||r.status); return j; }
 fetch("/api/config").then(r=>r.json()).then(c => { CFG = c; CAT = c.catalog; st = fresh(); $("#tag").textContent = c.fake ? "FAKE-Modus (Platzhalter, keine Kosten)" : `${c.textModel} / ${c.imageModel} · max ${c.maxCalls} Bilder`; home(); });
 </script></body></html>

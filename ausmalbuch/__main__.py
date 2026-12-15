@@ -24,8 +24,9 @@ def main() -> None:
             raise SystemExit("GEMINI_API_KEY fehlt.")
         print("\n".join(GeminiProvider(cfg).list_models()))
         return
-    if not cfg.fake and a.host not in ("127.0.0.1", "localhost") and not cfg.app_password:
-        raise SystemExit("Mit echtem Key und öffentlicher Adresse ist APP_PASSWORD Pflicht, sonst kann jeder dein Guthaben verbrauchen.")
+    if not cfg.fake and a.host not in ("127.0.0.1", "localhost") and not cfg.app_password and not cfg.public:
+        raise SystemExit("Mit echtem Key und öffentlicher Adresse ist APP_PASSWORD Pflicht. Ohne Passwort bewusst PUBLIC_ACCESS=1 setzen "
+                         "(dann gelten die Tageslimits MAX_BOOKS_PER_DAY und MAX_STEPS_PER_DAY).")
     provider = FakeProvider() if cfg.fake else GeminiProvider(cfg)
     print(f"http://{a.host}:{a.port}  ({'FAKE-Modus, keine Kosten' if cfg.fake else f'ECHT: {cfg.text_model} / {cfg.image_model}, max {cfg.max_calls} Bildaufrufe pro Buch'})")
     uvicorn.run(create_app(cfg, provider), host=a.host, port=a.port, log_level="warning")

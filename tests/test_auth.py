@@ -18,7 +18,7 @@ def client(tmp_path):
 
 
 def test_without_password_everything_is_blocked(client):
-    for path in ("/", "/api/config", "/api/books", "/files/x/book.json"):
+    for path in ("/", "/api/config", "/api/books/x", "/files/x/book.json"):
         r = client.get(path)
         assert r.status_code == 401 and "Basic" in r.headers["www-authenticate"]
     assert client.post("/api/step", json={}).status_code == 401
