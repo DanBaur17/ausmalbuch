@@ -93,7 +93,7 @@ class BookService:
             raise DomainError("Der Titel fehlt.")
         if self.cfg.max_calls < len(story["figuren"]) + SCENES:
             raise DomainError("Das Bildlimit reicht nicht für Figuren und alle Seiten.")
-        bid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+        bid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:16]     # nicht erratbar: ohne Liste kommt man nur mit der ID an ein Buch
         self._dir(bid).mkdir(parents=True)
         b = {"id": bid, "created": datetime.datetime.now().isoformat(timespec="seconds"), "kids": kids, "story": story, "status": "figuren", "calls": 0,
              "figures": [{"file": None, "version": 0, "warnung": None} for _ in story["figuren"]],

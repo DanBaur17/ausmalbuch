@@ -10,6 +10,7 @@ from .books import BookService
 from .catalog import CATALOG
 from .config import Config
 from .errors import DomainError
+from .limits import DailyLimits
 from .provider import Provider
 from .story import story_step
 
@@ -20,6 +21,7 @@ def create_app(cfg: Config, provider: Provider, background: bool = True) -> Fast
     app = FastAPI(title="Ausmalbuch")
     svc = BookService(cfg, provider, background=background)
     app.state.service = svc
+    limits = DailyLimits(cfg.books_dir / "_limits.json", cfg.max_books_per_day, cfg.max_steps_per_day)
 
     if cfg.app_password:
         @app.middleware("http")
@@ -52,14 +54,12 @@ def create_app(cfg: Config, provider: Provider, background: bool = True) -> Fast
 
     @app.post("/api/step")
     def step(state: dict = Body(...)):
+        limits.hit("steps")
         return story_step(provider, state)
-
-    @app.get("/api/books")
-    def books():
-        return svc.list_books()
 
     @app.post("/api/books")
     def create_book(data: dict = Body(...)):
+        limits.hit("books")
         return svc.create(data["kids"], data["story"], data.get("textUsage"))
 
     @app.get("/api/books/{bid}")

@@ -26,6 +26,9 @@ class Config:
     text_price_in: float | None = None
     text_price_out: float | None = None
     donate_text: str = DEFAULT_DONATE_TEXT
+    public: bool = False              # True = bewusst ohne Passwort öffentlich (PUBLIC_ACCESS=1)
+    max_books_per_day: int = 10       # alle Nutzer zusammen, 0 = unbegrenzt
+    max_steps_per_day: int = 150      # Geschichten-Schritte (Text) pro Tag, 0 = unbegrenzt
     donate_url: str = ""              # z. B. Twint- oder Kaffee-Link; leer = nur Text ohne Link
 
     def text_prices(self) -> tuple[float, float]:
@@ -52,6 +55,9 @@ class Config:
             text_price_out=float(os.environ["TEXT_PRICE_OUT"]) if os.environ.get("TEXT_PRICE_OUT") else None,
             donate_text=os.environ.get("DONATE_TEXT") or DEFAULT_DONATE_TEXT,
             donate_url=os.environ.get("DONATE_URL", ""),
+            public=os.environ.get("PUBLIC_ACCESS", "") in ("1", "true", "yes"),
+            max_books_per_day=int(os.environ.get("MAX_BOOKS_PER_DAY", cls.max_books_per_day)),
+            max_steps_per_day=int(os.environ.get("MAX_STEPS_PER_DAY", cls.max_steps_per_day)),
             price_in=float(os.environ["IMAGE_PRICE_IN"]) if os.environ.get("IMAGE_PRICE_IN") else None,
             price_out=float(os.environ["IMAGE_PRICE_OUT"]) if os.environ.get("IMAGE_PRICE_OUT") else None,
         )

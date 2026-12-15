@@ -45,7 +45,7 @@ def test_whole_book_over_http(client):
     pdf = client.get(f"/files/{bid}/buch.pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     assert client.get(f"/files/{bid}/{v['pages'][0]['file']}").headers["content-type"] == "image/png"
-    assert [b["id"] for b in client.get("/api/books").json()] == [bid]
+    assert client.get("/api/books").status_code in (404, 405)       # keine Liste: fremde Bücher bleiben unsichtbar
 
 
 def test_rule_violation_is_409_with_message(client):
@@ -90,3 +90,24 @@ def test_index_is_never_cached(client):
 def test_step_reports_usage_and_config_has_donate_hint(client):
     cfgj = client.get("/api/config").json()
     assert "Kaffee" in cfgj["donateText"] and cfgj["donateUrl"] == ""
+
+
+def test_daily_limits_stop_books_and_steps(tmp_path, story):
+    c = TestClient(create_app(Config(books_dir=tmp_path / "b", max_books_per_day=1, max_steps_per_day=2), FakeProvider(), background=False))
+    assert c.post("/api/books", json={"kids": ["a", "b"], "story": story}).status_code == 200
+    r = c.post("/api/books", json={"kids": ["a", "b"], "story": story})
+    assert r.status_code == 409 and "Morgen" in r.json()["error"]
+    from tests.conftest import SETUP
+    from ausmalbuch.story import new_state
+    body = new_state(SETUP)
+    assert c.post("/api/step", json=body).status_code == 200 and c.post("/api/step", json=body).status_code == 200
+    assert c.post("/api/step", json=body).status_code == 409
+
+
+def test_limits_survive_restart_and_zero_means_unlimited(tmp_path, story):
+    cfg = Config(books_dir=tmp_path / "b", max_books_per_day=1)
+    TestClient(create_app(cfg, FakeProvider(), background=False)).post("/api/books", json={"kids": ["a", "b"], "story": story})
+    again = TestClient(create_app(cfg, FakeProvider(), background=False))
+    assert again.post("/api/books", json={"kids": ["a", "b"], "story": story}).status_code == 409
+    free = TestClient(create_app(Config(books_dir=tmp_path / "c", max_books_per_day=0), FakeProvider(), background=False))
+    assert all(free.post("/api/books", json={"kids": ["a", "b"], "story": story}).status_code == 200 for _ in range(3))
