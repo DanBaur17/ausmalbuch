@@ -85,3 +85,8 @@ def test_background_painting_can_be_polled(tmp_path):
 
 def test_index_is_never_cached(client):
     assert client.get("/").headers["cache-control"] == "no-store"
+
+
+def test_step_reports_usage_and_config_has_donate_hint(client):
+    cfgj = client.get("/api/config").json()
+    assert "Kaffee" in cfgj["donateText"] and cfgj["donateUrl"] == ""

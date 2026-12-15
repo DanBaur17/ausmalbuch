@@ -28,13 +28,14 @@
   .spin { display:inline-block; animation:sp 1.2s linear infinite; } @keyframes sp { to { transform:rotate(360deg); } }
   .small { font-size:15px; color:#777; } .err { background:#ffe3e3; color:#a00; padding:12px; border-radius:12px; font-size:17px; margin:10px 0; } .warn { color:#b35c00; font-size:14px; }
   .shelf button { display:block; width:100%; text-align:left; font-size:20px; background:#fff; border:3px solid #ddd; }
+.costbox{margin:14px 0;padding:12px 14px;border-radius:14px;background:#fff8e1;border:2px solid #f0d98a;text-align:left}.coffee{margin-top:8px;font-size:15px}.coffee a{font-weight:bold}
 </style></head>
 <body><div class="tag" id="tag"></div><main id="app"></main>
 <script>
 const COL = ["#ff7a1a","#16a0a0"], SCENES = 8;
 let CFG, CAT, st, speak = true, poller = null;
 const $ = s => document.querySelector(s), esc = t => String(t).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fresh = () => ({kids:["",""], phase:"start", i:0, turn:0, a:{}, state:null, opts:[], err:null, story:null, book:null, shelf:[]});
+const fresh = () => ({kids:["",""], phase:"start", i:0, turn:0, a:{}, state:null, textUsage:{in:0,out:0}, opts:[], err:null, story:null, book:null, shelf:[]});
 const nm = k => st.a[k]?.t || "die Figur", kidOf = n => st.kids[n % 2] || "Du";
 
 const STEPS = [
@@ -89,7 +90,7 @@ function render() {
 function renderBook() {
   const v = st.book, L = v.limits, busy = !!v.busy, id = v.id, f = n => `/files/${id}/${n}`;
   const fLeft = Math.max(0, L.max - SCENES - L.calls);
-  let h = `<div class="card" style="--c:var(--a)"><h1>${esc(v.story.titel)}</h1><div class="small">Bildaufrufe: ${L.calls} von ${L.max} · Token: ${v.cost.tokensIn.toLocaleString("de-CH")} rein, ${v.cost.tokensOut.toLocaleString("de-CH")} raus · Kosten ca. ${v.cost.usd.toFixed(2)} USD (nur Bilder, Schätzung)</div>
+  let h = `<div class="card" style="--c:var(--a)"><h1>${esc(v.story.titel)}</h1><div class="small">Bildaufrufe: ${L.calls} von ${L.max} · Token: ${v.cost.tokensIn.toLocaleString("de-CH")} rein, ${v.cost.tokensOut.toLocaleString("de-CH")} raus · Kosten ca. ${v.cost.usd.toFixed(2)} USD (Schätzung)</div>
     ${v.error ? `<div class="err">${esc(v.error)}</div>` : ""}${busy ? `<h2><span class="spin">🖌️</span> ${esc(v.busy)} …</h2>` : ""}`;
   if (v.status === "figuren") {
     h += `<h2>Gefallen euch die Figuren?</h2><div class="small">Wenn nicht, einfach nochmal würfeln (noch ${fLeft}× möglich). Danach sind sie fest.</div>
@@ -104,7 +105,7 @@ function renderBook() {
         ${p.warnung?`<div class="warn">⚠ ${esc(p.warnung)}</div>`:""}${p.file?`<button ${p.canReroll?"":"disabled"} onclick="act('seiten/${i}/neu')">🎲 Neu würfeln${p.rerolls?" (benutzt)":""}</button>`:""}
         ${v.prompts["seite_"+(i+1)]?`<details><summary>Prompt</summary><pre>${esc(v.prompts["seite_"+(i+1)])}</pre></details>`:""}</figure>`).join("")}</div>
       ${!all ? `<button class="big" ${busy?"disabled":""} onclick="act('seiten/malen')">🎨 Alle Seiten malen</button>`
-        : v.pdf ? `<a href="${f(v.pdf)}" target="_blank"><button class="big">📄 Buch mit Geschichte</button></a> <a href="${f(v.pdf_bilder)}" target="_blank"><button class="big">🖍️ Nur Ausmalbilder (quer)</button></a>` : `<button class="big" ${busy?"disabled":""} onclick="act('pdf')">📄 PDFs erstellen</button>`}`;
+        : v.pdf ? costBox(v) + `<a href="${f(v.pdf)}" target="_blank"><button class="big">📄 Buch mit Geschichte</button></a> <a href="${f(v.pdf_bilder)}" target="_blank"><button class="big">🖍️ Nur Ausmalbilder (quer)</button></a>` : `<button class="big" ${busy?"disabled":""} onclick="act('pdf')">📄 PDFs erstellen</button>`}`;
   }
   h += `<div style="margin-top:14px"><button onclick="home()">⌂ Zur Startseite</button></div></div>`;
   $("#app").innerHTML = h;
@@ -124,15 +125,23 @@ function buildSetup() {
 function stepApi(msg) {
   st.loadMsg = msg; go("lade");
   st.prev = JSON.parse(JSON.stringify(st.state));
-  post("/api/step", st.state).then(r => { st.state = r.state; st.opts = r.optionen.map(o=>({e:o.emoji,t:o.text})); if (r.fertig) { st.story = r.state; go("story"); } else go("artefakt"); })
+  post("/api/step", st.state).then(r => { st.textUsage = {in:(st.textUsage?.in||0)+(r.usage?.in||0), out:(st.textUsage?.out||0)+(r.usage?.out||0)}; st.state = r.state; st.opts = r.optionen.map(o=>({e:o.emoji,t:o.text})); if (r.fertig) { st.story = r.state; go("story"); } else go("artefakt"); })
     .catch(e => { st.err = e.message; render(); });
 }
 function reopt() { st.state = {...st.prev, abgelehnt: [...(st.prev.abgelehnt || []), ...st.opts.map(o => o.t)]}; stepApi("Die KI sucht andere Vorschläge …"); }
 function pickArtText(t) { st.state.artefakte = [...st.state.artefakte, t]; st.turn++; stepApi("Die Geschichte geht weiter …"); }
 function pickArt(i) { pickArtText(st.opts[i].t); }
+const fmtTok = n => n.toLocaleString("de-CH");
+function costBox(v) {
+  const c = v.cost, usd = x => x.toFixed(2);
+  const coffee = `<div class="coffee">${esc(CFG.donateText)}${CFG.donateUrl ? ` <a href="${esc(CFG.donateUrl)}" target="_blank" rel="noopener">☕ Kaffee spendieren</a>` : ""}</div>`;
+  return `<div class="costbox"><b>So viel haben die KI-Token für dieses Buch gekostet (Schätzung): ca. ${usd(c.usd)} USD</b>
+    <div class="small">Bilder: ${fmtTok(c.tokensIn)} rein / ${fmtTok(c.tokensOut)} raus = ca. ${usd(c.usdImages)} USD · Geschichte: ${fmtTok(c.textTokensIn)} rein / ${fmtTok(c.textTokensOut)} raus = ca. ${usd(c.usdText)} USD</div>
+    <div class="small">Die PDFs selbst kosten nichts.</div>${coffee}</div>`;
+}
 function createBook() {
   st.story.titel = $("#titel").value; st.story.szenen.forEach((s,i)=>s.text = $("#t"+i).value);
-  post("/api/books", {kids:st.kids, story:st.story}).then(v => { st.book = v; go("buch"); }).catch(e => { st.err = e.message; render(); });
+  post("/api/books", {kids:st.kids, story:st.story, textUsage:st.textUsage}).then(v => { st.book = v; go("buch"); }).catch(e => { st.err = e.message; render(); });
 }
 function act(path) { post(`/api/books/${st.book.id}/${path}`).then(v => { st.book = v; render(); }).catch(e => { st.err = e.message; render(); }); }
 function refreshBook(id) { fetch(`/api/books/${id}`).then(r=>r.json()).then(v => { st.book = v; render(); }); }

@@ -15,6 +15,13 @@ from .prompts import figure_prompt, page_prompt, variation_hint
 from .provider import Provider
 
 
+def _num(x) -> int:
+    try:
+        return max(0, int(x))
+    except (TypeError, ValueError):
+        return 0
+
+
 class BookService:
     def __init__(self, cfg: Config, provider: Provider, background: bool = True):
         self.cfg, self.provider, self.background = cfg, provider, background
@@ -59,8 +66,13 @@ class BookService:
             p["canReroll"] = bool(b["status"] == "seiten" and not busy and p["file"] and p["rerolls"] < self.cfg.reroll_per_page and calls + 1 <= mx)
         b["busy"] = busy
         u = b.setdefault("usage", {"in": 0, "out": 0})
+        t = b.setdefault("usage_text", {"in": 0, "out": 0})
         pin, pout = self.cfg.image_prices()
-        b["cost"] = {"tokensIn": u["in"], "tokensOut": u["out"], "usd": round((u["in"] * pin + u["out"] * pout) / 1e6, 4), "estimate": True}
+        tin, tout = self.cfg.text_prices()
+        usd_img = (u["in"] * pin + u["out"] * pout) / 1e6
+        usd_txt = (t["in"] * tin + t["out"] * tout) / 1e6
+        b["cost"] = {"tokensIn": u["in"], "tokensOut": u["out"], "textTokensIn": t["in"], "textTokensOut": t["out"],
+                     "usdImages": round(usd_img, 4), "usdText": round(usd_txt, 4), "usd": round(usd_img + usd_txt, 4), "estimate": True}
         b["limits"] = {"calls": calls, "max": mx, "rerollPerPage": self.cfg.reroll_per_page, "missingPages": miss_pages}
         return b
 
@@ -72,7 +84,7 @@ class BookService:
         return out
 
     # ---------- Anlegen ----------
-    def create(self, kids: list[str], story: dict) -> dict:
+    def create(self, kids: list[str], story: dict, text_usage: dict | None = None) -> dict:
         if len(story.get("szenen", [])) != SCENES:
             raise DomainError(f"Die Geschichte braucht genau {SCENES} Szenen.")
         if not 1 <= len(story.get("figuren", [])) <= MAX_FIGURES:
@@ -86,7 +98,8 @@ class BookService:
         b = {"id": bid, "created": datetime.datetime.now().isoformat(timespec="seconds"), "kids": kids, "story": story, "status": "figuren", "calls": 0,
              "figures": [{"file": None, "version": 0, "warnung": None} for _ in story["figuren"]],
              "pages": [{"file": None, "version": 0, "rerolls": 0, "warnung": None} for _ in range(SCENES)],
-             "prompts": {}, "usage": {"in": 0, "out": 0}, "pdf": None, "pdf_bilder": None, "error": None}
+             "prompts": {}, "usage": {"in": 0, "out": 0},
+             "usage_text": {"in": _num((text_usage or {}).get("in")), "out": _num((text_usage or {}).get("out"))}, "pdf": None, "pdf_bilder": None, "error": None}
         with self._lock:
             self._cache[bid] = b
             self._save(b)

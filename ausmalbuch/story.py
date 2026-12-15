@@ -17,6 +17,7 @@ def story_step(provider: Provider, state: dict) -> dict:
     if len(state["szenen"]) != a - 1:
         raise DomainError(f"Stufe {s} erwartet {a - 1} bisherige Szenen, bekam {len(state['szenen'])}.")
     r = provider.write_stage(state)
+    used = getattr(provider, "pop_usage", lambda: None)() or {}
     if len(r.get("szenen", [])) != b - a + 1:
         raise DomainError(f"Stufe {s}: {len(r.get('szenen', []))} statt {b - a + 1} Szenen erhalten.")
     new = dict(state)
@@ -32,4 +33,5 @@ def story_step(provider: Provider, state: dict) -> dict:
     fertig = NEXT_OPT[s] is None
     if fertig and "titel" not in new:
         raise DomainError("Das Textmodell lieferte keinen Titel.")
-    return {"state": new, "optionen": [] if fertig else r.get("optionen", [])[:3], "fertig": fertig}
+    return {"state": new, "optionen": [] if fertig else r.get("optionen", [])[:3], "fertig": fertig,
+            "usage": {"in": int(used.get("in", 0)), "out": int(used.get("out", 0))}}

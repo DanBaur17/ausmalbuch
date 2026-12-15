@@ -7,6 +7,8 @@ MAX_FIGURES = 2     # Hauptfiguren pro Buch
 # Richtpreise in USD pro 1 Mio. Token (Eingabe, Bild-Ausgabe). Nur Schätzung, Google-Preisseite ist massgebend. Überschreibbar per IMAGE_PRICE_IN / IMAGE_PRICE_OUT.
 IMAGE_PRICES = {"gemini-2.5-flash-image": (0.30, 30.0), "gemini-3.1-flash-image": (0.50, 60.0)}
 DEFAULT_IMAGE_PRICE = (0.50, 60.0)
+DEFAULT_TEXT_PRICE = (0.10, 0.40)   # grobe Annahme für ein Flash-Lite-Textmodell (Eingabe, Ausgabe); per TEXT_PRICE_IN / TEXT_PRICE_OUT anpassen
+DEFAULT_DONATE_TEXT = "Gefällt euch das Tool? Für den Betrieb freue ich mich über einen Kaffee ☕ – per Twint oder Link."
 
 
 @dataclass
@@ -21,6 +23,14 @@ class Config:
     app_password: str = ""       # wenn gesetzt: HTTP-Basic-Passwortschutz für alles
     price_in: float | None = None     # USD pro 1 Mio. Eingabe-Token, None = nach Modell
     price_out: float | None = None    # USD pro 1 Mio. Bild-Ausgabe-Token
+    text_price_in: float | None = None
+    text_price_out: float | None = None
+    donate_text: str = DEFAULT_DONATE_TEXT
+    donate_url: str = ""              # z. B. Twint- oder Kaffee-Link; leer = nur Text ohne Link
+
+    def text_prices(self) -> tuple[float, float]:
+        return (self.text_price_in if self.text_price_in is not None else DEFAULT_TEXT_PRICE[0],
+                self.text_price_out if self.text_price_out is not None else DEFAULT_TEXT_PRICE[1])
 
     def image_prices(self) -> tuple[float, float]:
         d = IMAGE_PRICES.get(self.image_model, DEFAULT_IMAGE_PRICE)
@@ -38,6 +48,10 @@ class Config:
             books_dir=Path(os.environ.get("BOOKS_DIR", "data/books")),
             fake=force_fake or not key,
             app_password=os.environ.get("APP_PASSWORD", ""),
+            text_price_in=float(os.environ["TEXT_PRICE_IN"]) if os.environ.get("TEXT_PRICE_IN") else None,
+            text_price_out=float(os.environ["TEXT_PRICE_OUT"]) if os.environ.get("TEXT_PRICE_OUT") else None,
+            donate_text=os.environ.get("DONATE_TEXT") or DEFAULT_DONATE_TEXT,
+            donate_url=os.environ.get("DONATE_URL", ""),
             price_in=float(os.environ["IMAGE_PRICE_IN"]) if os.environ.get("IMAGE_PRICE_IN") else None,
             price_out=float(os.environ["IMAGE_PRICE_OUT"]) if os.environ.get("IMAGE_PRICE_OUT") else None,
         )
