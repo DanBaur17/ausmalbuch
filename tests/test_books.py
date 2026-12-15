@@ -207,10 +207,26 @@ def test_token_usage_and_cost_are_tracked(make_service, story):
     c = svc.view(bid)["cost"]
     assert c["tokensOut"] == 10 * 1290 and c["tokensIn"] == 10 * 300       # 2 Figuren + 8 Seiten
     pin, pout = cfg.image_prices()
-    assert c["usd"] == round((c["tokensIn"] * pin + c["tokensOut"] * pout) / 1e6, 4)
+    assert c["usdImages"] == round((c["tokensIn"] * pin + c["tokensOut"] * pout) / 1e6, 4)
+    assert c["usd"] == c["usdImages"] and c["textTokensIn"] == 0           # ohne Textverbrauch nur Bilder
 
 
 def test_price_override():
     from ausmalbuch.config import Config
     assert Config(image_model="gemini-3.1-flash-image").image_prices()[1] == 60.0
     assert Config(image_model="x", price_out=1.0).image_prices()[1] == 1.0
+
+
+def test_text_usage_is_part_of_the_book_cost(make_service, story):
+    svc, cfg = make_service()
+    bid = svc.create(["a", "b"], story, {"in": 4000, "out": 2000})["id"]
+    c = svc.view(bid)["cost"]
+    tin, tout = cfg.text_prices()
+    assert (c["textTokensIn"], c["textTokensOut"]) == (4000, 2000)
+    assert c["usdText"] == round((4000 * tin + 2000 * tout) / 1e6, 4) and c["usd"] == c["usdText"]
+
+
+def test_text_usage_garbage_is_ignored(make_service, story):
+    svc, _ = make_service()
+    c = svc.view(svc.create(["a", "b"], story, {"in": "x", "out": -5})["id"])["cost"]
+    assert c["textTokensIn"] == 0 and c["textTokensOut"] == 0

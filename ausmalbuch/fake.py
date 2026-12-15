@@ -24,6 +24,7 @@ class FakeProvider:
         return u
 
     def write_stage(self, state: dict) -> dict:
+        self._usage = {"in": 800, "out": 500, "total": 1300}
         su, s, art = state["setup"], len(state["artefakte"]), state["artefakte"]
         names = " und ".join(f["name"] for f in su["figuren"])
         sc = [f"{names} leben {su['ort1']}. Es ist {su['wetter']}.",

@@ -47,7 +47,8 @@ def create_app(cfg: Config, provider: Provider, background: bool = True) -> Fast
     @app.get("/api/config")
     def config():
         return {"fake": cfg.fake, "catalog": CATALOG, "textModel": cfg.text_model, "imageModel": cfg.image_model,
-                "maxCalls": cfg.max_calls, "rerollPerPage": cfg.reroll_per_page}
+                "maxCalls": cfg.max_calls, "rerollPerPage": cfg.reroll_per_page,
+                "donateText": cfg.donate_text, "donateUrl": cfg.donate_url}
 
     @app.post("/api/step")
     def step(state: dict = Body(...)):
@@ -59,7 +60,7 @@ def create_app(cfg: Config, provider: Provider, background: bool = True) -> Fast
 
     @app.post("/api/books")
     def create_book(data: dict = Body(...)):
-        return svc.create(data["kids"], data["story"])
+        return svc.create(data["kids"], data["story"], data.get("textUsage"))
 
     @app.get("/api/books/{bid}")
     def book(bid: str):
