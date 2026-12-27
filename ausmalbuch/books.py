@@ -7,11 +7,11 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from .config import MAX_FIGURES, SCENES, Config
+from .config import MAX_DESC, MAX_FIGURES, SCENES, Config
 from .errors import DomainError
 from .images import check_lineart, to_lineart
 from .pdf import build_images_pdf, build_pdf
-from .prompts import figure_prompt, page_prompt, variation_hint
+from .prompts import figure_prompt, page_prompt, ref_label, variation_hint
 from .provider import Provider
 
 
@@ -20,6 +20,15 @@ def _num(x) -> int:
         return max(0, int(x))
     except (TypeError, ValueError):
         return 0
+
+
+def _clean_desc(x) -> str:
+    x = x.strip() if isinstance(x, str) else ""
+    if not x:
+        raise DomainError("Die Beschreibung der Figur ist leer.")
+    if len(x) > MAX_DESC:
+        raise DomainError(f"Die Beschreibung der Figur ist zu lang (höchstens {MAX_DESC} Zeichen).")
+    return x
 
 
 class BookService:
@@ -89,6 +98,7 @@ class BookService:
             raise DomainError(f"Die Geschichte braucht genau {SCENES} Szenen.")
         if not 1 <= len(story.get("figuren", [])) <= MAX_FIGURES:
             raise DomainError(f"Es braucht 1 bis {MAX_FIGURES} Hauptfiguren.")
+        story = {**story, "figuren": [{**f, "beschreibung_en": _clean_desc(f.get("beschreibung_en"))} for f in story["figuren"]]}
         if not story.get("titel", "").strip():
             raise DomainError("Der Titel fehlt.")
         if self.cfg.max_calls < len(story["figuren"]) + SCENES:
@@ -106,7 +116,10 @@ class BookService:
         return self.view(bid)
 
     # ---------- Aktionen ----------
-    def paint_figure(self, bid: str, i: int) -> dict:
+    def paint_figure(self, bid: str, i: int, desc: str | None = None, exact: bool = False) -> dict:
+        """desc: von Hand geänderte Beschreibung. exact: genau nach Text malen, ohne zufällige Variation."""
+        if desc is not None:
+            desc = _clean_desc(desc)
         b = self._get(bid)
         if b["status"] != "figuren":
             raise DomainError("Die Figuren sind schon freigegeben.")
@@ -114,7 +127,7 @@ class BookService:
             raise DomainError("Diese Figur gibt es nicht.")
         if b["calls"] + 1 + SCENES > self.cfg.max_calls:
             raise DomainError(f"Limit erreicht: Für die {SCENES} Seiten müssen {SCENES} Bildaufrufe übrig bleiben.")
-        return self._start(bid, f"Figur {i + 1} malen", lambda: self._paint_one(bid, "figur", i))
+        return self._start(bid, f"Figur {i + 1} malen", lambda: self._paint_one(bid, "figur", i, desc=desc, exact=exact))
 
     def approve_figures(self, bid: str) -> dict:
         with self._lock:
@@ -210,18 +223,20 @@ class BookService:
             b["calls"] = max(0, b["calls"] - 1)
             self._save(b)
 
-    def _paint_one(self, bid: str, kind: str, i: int, reroll: bool = False) -> None:
+    def _paint_one(self, bid: str, kind: str, i: int, reroll: bool = False, desc: str | None = None, exact: bool = False) -> None:
         with self._lock:
             b = copy.deepcopy(self._get(bid))
         d = self._dir(bid)
         story = b["story"]
         if kind == "figur":
             # Beim Neuwürfeln eine echte Variation verlangen, sonst malt die KI fast dasselbe Tier nochmal
-            again = b["figures"][i]["version"] > 0
+            again = b["figures"][i]["version"] > 0 and not exact
+            if desc is not None:
+                story["figuren"][i]["beschreibung_en"] = desc
             prompt, refs, label = figure_prompt(story, i, variation=variation_hint() if again else None), [], f"Figur {i + 1}"
             reserve = SCENES + sum(1 for k, f in enumerate(b["figures"]) if k != i and not f["file"])
         else:
-            prompt, refs, label = page_prompt(story, i), [(d / f["file"]).read_bytes() for f in b["figures"]], f"Seite {i + 1}"
+            prompt, refs, label = page_prompt(story, i), [(ref_label(story, k), (d / f["file"]).read_bytes()) for k, f in enumerate(b["figures"])], f"Seite {i + 1}"
             reserve = sum(1 for k, p in enumerate(b["pages"]) if k != i and not p["file"])
         png, warn, tries = b"", None, 0
         while True:
@@ -250,6 +265,8 @@ class BookService:
             entry["version"] += 1
             entry["file"] = f"{'figur' if kind == 'figur' else 'seite'}_{i + 1}_v{entry['version']}.png"
             entry["warnung"] = warn
+            if desc is not None:        # erst nach Erfolg speichern, damit Text und Bild immer zusammenpassen
+                b["story"]["figuren"][i]["beschreibung_en"] = desc
             (d / entry["file"]).write_bytes(png)
             if reroll:
                 entry["rerolls"] += 1

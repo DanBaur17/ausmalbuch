@@ -67,8 +67,9 @@ def create_app(cfg: Config, provider: Provider, background: bool = True) -> Fast
         return svc.view(bid)
 
     @app.post("/api/books/{bid}/figuren/{i}/malen")
-    def paint_figure(bid: str, i: int):
-        return svc.paint_figure(bid, i)
+    def paint_figure(bid: str, i: int, data: dict | None = Body(None)):
+        data = data or {}
+        return svc.paint_figure(bid, i, desc=data.get("beschreibung"), exact=bool(data.get("exakt")))
 
     @app.post("/api/books/{bid}/figuren/freigeben")
     def approve(bid: str):

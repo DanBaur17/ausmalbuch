@@ -230,3 +230,43 @@ def test_text_usage_garbage_is_ignored(make_service, story):
     svc, _ = make_service()
     c = svc.view(svc.create(["a", "b"], story, {"in": "x", "out": -5})["id"])["cost"]
     assert c["textTokensIn"] == 0 and c["textTokensOut"] == 0
+
+
+class Recorder(FakeProvider):
+    def paint(self, prompt, refs, label):
+        self.last = (prompt, refs)
+        return super().paint(prompt, refs, label)
+
+
+def test_edited_description_is_painted_exactly_and_used_on_pages(make_service, story):
+    fp = Recorder()
+    svc, _ = make_service(fp)
+    bid = svc.create(["a", "b"], story)["id"]
+    paint_all_figures(svc, bid)
+    v = svc.paint_figure(bid, 0, desc="  A dragon with a tall hat ", exact=True)
+    assert v["story"]["figuren"][0]["beschreibung_en"] == "A dragon with a tall hat"
+    assert "A dragon with a tall hat" in fp.last[0] and "DIFFERENT" not in fp.last[0]
+    svc.approve_figures(bid); svc.paint_pages(bid)
+    assert "Image 1 = Fridolin: A dragon with a tall hat" in fp.last[0]
+    assert [name for name, _ in fp.last[1]] == ["Image 1 = Fridolin", "Image 2 = Nora"]
+
+
+@pytest.mark.parametrize("bad", ["  ", 5, "x" * 1001])
+def test_bad_description_is_rejected_without_cost(make_service, story, bad):
+    svc, _ = make_service()
+    bid = svc.create(["a", "b"], story)["id"]
+    with pytest.raises(DomainError, match="Beschreibung"):
+        svc.paint_figure(bid, 0, desc=bad)
+    assert svc.view(bid)["limits"]["calls"] == 0
+    with pytest.raises(DomainError, match="Beschreibung"):
+        svc.create(["a", "b"], dict(story, figuren=[{"name": "F", "beschreibung_en": bad}]))
+
+
+def test_failed_painting_keeps_the_old_description(make_service, story):
+    class Boom(FakeProvider):
+        def paint(self, *a, **k):
+            raise DomainError("kaputt")
+    svc, _ = make_service(Boom())
+    bid = svc.create(["a", "b"], story)["id"]
+    v = svc.paint_figure(bid, 0, desc="new text", exact=True)
+    assert v["error"] and v["story"]["figuren"][0] == story["figuren"][0]

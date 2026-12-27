@@ -35,7 +35,7 @@
 const COL = ["#ff7a1a","#16a0a0"], SCENES = 8;
 let CFG, CAT, st, speak = true, poller = null;
 const $ = s => document.querySelector(s), esc = t => String(t).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fresh = () => ({kids:["",""], phase:"start", i:0, turn:0, a:{}, state:null, textUsage:{in:0,out:0}, opts:[], err:null, story:null, book:null, shelf:[]});
+const fresh = () => ({kids:["",""], phase:"start", i:0, turn:0, a:{}, state:null, textUsage:{in:0,out:0}, opts:[], err:null, story:null, drafts:{}, book:null, shelf:[]});
 const nm = k => st.a[k]?.t || "die Figur", kidOf = n => st.kids[n % 2] || "Du";
 
 const STEPS = [
@@ -77,12 +77,13 @@ function render() {
     const q = "Was passiert als Nächstes? Wählt etwas aus!";
     app.innerHTML = `<div class="card" style="--c:${c}"><span class="who">${esc(kidOf(st.turn))} ist dran</span> ${toggle(q)}
       <div class="story">${st.state.szenen.map(x=>`<p>${esc(x.text)}</p>`).join("")}</div><div class="q">${q}</div>${tiles(st.opts, "pickArt", "three")}<button onclick="reopt()">🔄 Andere Vorschläge</button></div>`;
-    say("Bisher: " + st.state.szenen.slice(-2).map(x=>x.text).join(" ") + " " + q + " " + st.opts.map(o=>o.text).join(", oder ") + "?");
+    say("Bisher: " + st.state.szenen.slice(-2).map(x=>x.text).join(" ") + " " + q + " " + st.opts.map(o=>o.t).join(", oder ") + "?");
   } else if (st.phase === "story") {
     const s = st.story;
     app.innerHTML = `<div class="card" style="--c:var(--b)"><h1>Eure Geschichte</h1><div class="small">Eltern: Texte lassen sich ändern, bevor gemalt wird.</div>
       <input id="titel" value="${esc(s.titel)}" style="font-size:30px">${s.szenen.map((x,i)=>`<div><b>Seite ${i+1}</b><textarea rows="2" id="t${i}" style="font-size:20px">${esc(x.text)}</textarea></div>`).join("")}
-      <details><summary>Aussehen der Figuren (Prompt-Baustein)</summary><pre>${esc(JSON.stringify(s.figuren,null,1))}</pre></details>
+      <h2>So sehen die Figuren aus</h2><div class="small">Nach diesem Text malt die KI. Steht etwas Falsches drin, hier ändern. Deutsch geht auch.</div>
+      ${s.figuren.map((x,i)=>`<div><b>${esc(x.name)}</b>${setupHint(s,i)}<textarea rows="4" maxlength="1000" id="d${i}" style="font-size:18px">${esc(x.beschreibung_en)}</textarea></div>`).join("")}
       <button class="big" onclick="createBook()">🎨 Figuren malen!</button></div>`;
   } else if (st.phase === "buch") { renderBook(); }
 }
@@ -93,9 +94,10 @@ function renderBook() {
   let h = `<div class="card" style="--c:var(--a)"><h1>${esc(v.story.titel)}</h1><div class="small">Bildaufrufe: ${L.calls} von ${L.max} · Token: ${v.cost.tokensIn.toLocaleString("de-CH")} rein, ${v.cost.tokensOut.toLocaleString("de-CH")} raus · Kosten ca. ${v.cost.usd.toFixed(2)} USD (Schätzung)</div>
     ${v.error ? `<div class="err">${esc(v.error)}</div>` : ""}${busy ? `<h2><span class="spin">🖌️</span> ${esc(v.busy)} …</h2>` : ""}`;
   if (v.status === "figuren") {
-    h += `<h2>Gefallen euch die Figuren?</h2><div class="small">Wenn nicht, einfach nochmal würfeln (noch ${fLeft}× möglich). Danach sind sie fest.</div>
-      <div class="gal">${v.figures.map((fi,i)=>`<figure>${fi.file?`<img src="${f(fi.file)}">`:`<div class="slot">noch nicht gemalt</div>`}<div><b>${esc(v.story.figuren[i].name)}</b></div>
-        ${fi.warnung?`<div class="warn">⚠ ${esc(fi.warnung)}</div>`:""}<button ${fi.canPaint?"":"disabled"} onclick="act('figuren/${i}/malen')">${fi.file?"🎲 Nochmal würfeln":"🖌️ Malen"}</button>
+    h += `<h2>Gefallen euch die Figuren?</h2><div class="small">Wenn nicht, den Text ändern und neu malen oder anders würfeln (noch ${fLeft}× möglich). Nach «Die sind gut» sind sie fest.</div>
+      <div class="gal">${v.figures.map((fi,i)=>`<figure>${fi.file?`<img src="${f(fi.file)}">`:`<div class="slot">noch nicht gemalt</div>`}<div><b>${esc(v.story.figuren[i].name)}</b>${setupHint(v.story,i)}</div>
+        <textarea rows="6" maxlength="1000" id="d${i}" style="font-size:16px" ${busy?"disabled":""} oninput="st.drafts[${i}]=this.value">${esc(st.drafts[i] ?? v.story.figuren[i].beschreibung_en)}</textarea>
+        ${fi.warnung?`<div class="warn">⚠ ${esc(fi.warnung)}</div>`:""}<button ${fi.canPaint?"":"disabled"} onclick="paintFig(${i},true)">🖌️ ${fi.file?"Genau nach Text malen":"Malen"}</button>${fi.file?`<button ${fi.canPaint?"":"disabled"} onclick="paintFig(${i},false)">🎲 Anders würfeln</button>`:""}
         ${v.prompts["figur_"+(i+1)]?`<details><summary>Prompt</summary><pre>${esc(v.prompts["figur_"+(i+1)])}</pre></details>`:""}</figure>`).join("")}</div>
       <button class="big" ${!busy&&v.figures.every(x=>x.file)?"":"disabled"} onclick="act('figuren/freigeben')">👍 Die sind gut, weiter</button>`;
   } else {
@@ -115,7 +117,7 @@ function renderBook() {
 function begin() { st.kids = [$("#k1").value.trim()||"Kind 1", $("#k2").value.trim()||"Kind 2"]; go("fest"); }
 function setFest(v) { st.a[STEPS[st.i].k] = v; st.i++; st.turn++; if (st.i >= STEPS.length) return buildSetup(); render(); }
 function pickFest(i) { const s = STEPS[st.i]; setFest(s.yn ? [{t:"Ja"},{t:"Nein"}][i] : optsFor(s)[i]); }
-function okText() { const v = $("#txt").value.trim(); if (!v) return $("#txt").focus(); setFest({t:v}); }
+function okText() { const v = $("#txt").value.trim(); if (!v) return $("#txt").focus(); if (STEPS[st.i].k === "f2name" && v.toLowerCase() === st.a.f1name.t.toLowerCase()) return alert("So heisst schon die erste Figur. Bitte einen anderen Namen wählen."); setFest({t:v}); }
 function custom(fn) { const v = prompt("Eure eigene Idee:"); if (!v) return; if (fn === "pickFest") setFest({t:v}); else pickArtText(v); }
 function buildSetup() {
   const a = st.a, f = p => ({art:a[p+"art"].t, name:a[p+"name"].t, merkmal:a[p+"merk"].t});
@@ -140,10 +142,12 @@ function costBox(v) {
     <div class="small">Die PDFs selbst kosten nichts.</div>${coffee}</div>`;
 }
 function createBook() {
-  st.story.titel = $("#titel").value; st.story.szenen.forEach((s,i)=>s.text = $("#t"+i).value);
+  st.story.titel = $("#titel").value; st.story.szenen.forEach((s,i)=>s.text = $("#t"+i).value); st.story.figuren.forEach((f,i)=>f.beschreibung_en = $("#d"+i).value);
   post("/api/books", {kids:st.kids, story:st.story, textUsage:st.textUsage}).then(v => { rememberBook(v.id); st.book = v; go("buch"); }).catch(e => { st.err = e.message; render(); });
 }
-function act(path) { post(`/api/books/${st.book.id}/${path}`).then(v => { st.book = v; render(); }).catch(e => { st.err = e.message; render(); }); }
+const setupHint = (s, i) => { const x = s.setup?.figuren?.[i]; return x ? ` <span class="small">(${esc(x.art)}, ${esc(x.merkmal)})</span>` : ""; };
+function paintFig(i, exakt) { act(`figuren/${i}/malen`, {beschreibung: $("#d"+i).value, exakt}); }
+function act(path, body) { post(`/api/books/${st.book.id}/${path}`, body).then(v => { st.book = v; render(); }).catch(e => { st.err = e.message; render(); }); }
 function refreshBook(id) { fetch(`/api/books/${id}`).then(r=>r.json()).then(v => { st.book = v; render(); }); }
 function openBook(id) { fetch(`/api/books/${id}`).then(r=>r.json()).then(v => { st.book = v; st.kids = v.kids; go("buch"); }); }
 // Jedes Gerät merkt sich nur seine eigenen Bücher (andere Familien sehen sie nicht).

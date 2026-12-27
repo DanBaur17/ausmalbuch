@@ -23,14 +23,15 @@ Ohne `GEMINI_API_KEY` läuft der Fake-Modus.
 ## Ablauf
 
 1. Kacheln: 1–2 Figuren (Art, Name, Merkmal), Thema, zwei Orte, Wetter, Begleiter, Fortbewegung, Lieblingsding. Bei jedem Schritt «Eigene Idee».
-2. Geschichte in 5 Stufen: das Textmodell schreibt Szenen und schlägt 3 Artefakte für die nächste Wendung vor (Szenen 3, 5, 6, 7), die Kinder wählen. Eltern können die Texte danach ändern.
-3. Figurenkarten malen, nach Wunsch neu würfeln, dann freigeben. Danach sind sie fest.
+2. Geschichte in 5 Stufen: das Textmodell schreibt Szenen und schlägt 3 Artefakte für die nächste Wendung vor (Szenen 3, 5, 6, 7), die Kinder wählen. Eltern können die Texte und die Beschreibung der Hauptfiguren danach ändern.
+3. Figurenkarten malen, nach Wunsch die Beschreibung anpassen und genau nach Text malen oder anders würfeln, dann freigeben. Danach sind sie fest.
 4. 8 Seiten malen (mit den Figurenkarten als Referenzbild). Jede Seite lässt sich einmal neu würfeln.
 5. PDF erstellen: Titelseite, 8 Seiten mit Bild und Text, «Ende».
 
 ## Regeln im Code
 
 - Hartes Limit an Bildaufrufen pro Buch (Standard 16). Beim Würfeln der Figuren bleiben immer 8 Aufrufe für die Seiten reserviert.
+- Jede Figur steht im Seitenprompt mit Name und Beschreibung. Dieselbe Bezeichnung («Image 1 = Foxy») steht direkt vor ihrem Referenzbild.
 - Qualitätsprüfung pro Bild (zu grau, zu schwarz, leer): einmal automatische Wiederholung, wenn das Limit Platz lässt. Sonst erscheint eine Warnung bei der Seite. Jedes Bild wird zusätzlich auf reines Schwarz/Weiss gezwungen.
 - Bücher liegen als Ordner in `data/books/<id>/` (`book.json`, Bilder pro Version, `buch.pdf`). Nach einem Neustart lassen sie sich über «Unsere Bücher» öffnen.
 - Fehler der KI erscheinen in der Oberfläche, ohne den Server zu stoppen.
@@ -48,7 +49,7 @@ Ohne `GEMINI_API_KEY` läuft der Fake-Modus.
       pdf.py        PDF-Export
       books.py      Buch-Ablauf, Limits, Speicherung
       server.py     FastAPI und Oberfläche (static/index.html)
-    tests/          35 Tests, laufen ohne Netzwerk
+    tests/          Tests, laufen ohne Netzwerk
 
 Tests: `pip install -r requirements-dev.txt && pytest`
 
