@@ -2,14 +2,45 @@
 import json
 import random
 
-from .config import SCENES
+from .config import DEFAULT_AGE, MAX_AGE, MIN_AGE, SCENES
 
-STYLE = (
-    "Children's coloring book page. Clean black outline drawing on a pure white background. "
-    "Thick, uniform, smooth black lines, closed shapes, no shading, no hatching, no gray fills, no color. "
-    "Large simple shapes with few details, so a 5-year-old can color it in. Friendly, rounded, cute style. "
-    "No text, no letters, no numbers, no watermark, no border. Landscape 4:3, subject centered with white margin."
-)
+# Je Altersstufe (bis und mit diesem Alter): Linien, Detailgrad, Hintergrund der Seiten, Textlänge pro Szene
+AGE_LEVELS = [
+    (4, "Extra thick, uniform, smooth black lines", "Very few, very large simple shapes, almost no details", "empty or minimal",
+     "genau 1 kurzer Satz pro Szene, ganz einfache Wörter"),
+    (6, "Thick, uniform, smooth black lines", "Large simple shapes with few details", "simple", "1-2 kurze Sätze pro Szene, einfache Wörter"),
+    (8, "Medium-thick, uniform, smooth black lines", "Clear shapes with a moderate amount of detail and simple patterns", "a full scene",
+     "2 Sätze pro Szene, einfache Wörter"),
+    (MAX_AGE, "Medium-thin, uniform, smooth black lines", "Rich detail with patterns, textures drawn as outlines and smaller areas", "a detailed scene",
+     "2-3 Sätze pro Szene, abwechslungsreiche Wörter"),
+]
+
+
+def clean_age(x) -> int:
+    """Alter aus Browser oder altem Buch: fehlend oder ungültig = Standard, sonst auf den erlaubten Bereich begrenzt."""
+    try:
+        return min(MAX_AGE, max(MIN_AGE, int(x)))
+    except (TypeError, ValueError, OverflowError):
+        return DEFAULT_AGE
+
+
+def story_age(story: dict) -> int:
+    return clean_age((story.get("setup") or {}).get("alter"))
+
+
+def _level(age: int) -> tuple:
+    return next(x for x in AGE_LEVELS if age <= x[0])
+
+
+def style_for(age: int) -> str:
+    _, lines, detail, _, _ = _level(age)
+    return (
+        "Children's coloring book page. Clean black outline drawing on a pure white background. "
+        f"{lines}, closed shapes, no shading, no hatching, no gray fills, no color. "
+        f"{detail}, so a {age}-year-old can color it in. Friendly, rounded, cute style. "
+        "No text, no letters, no numbers, no watermark, no border. Landscape 4:3, subject centered with white margin."
+    )
+
 
 GERUEST = [
     "Die Hauptfiguren werden am ersten Ort vorgestellt. Wetter und Tageszeit sind sichtbar.",
@@ -38,10 +69,10 @@ def variation_hint() -> str:
             "Keep everything stated in the character description, above all the species, clothing and accessories. Do not add other clothing or accessories.")
 
 
-STORY_SYSTEM = """Du bist Autor von Ausmalbüchern für Kinder von 5 bis 8 Jahren und baust die Geschichte Stück für Stück.
+_STORY_SYSTEM = """Du bist Autor von Ausmalbüchern für ein Kind von @ALTER@ Jahren und baust die Geschichte Stück für Stück.
 Regeln:
 - Übernimm die Wahl der Kinder (Figuren, Thema, Orte, Dinge, Artefakte) treu. Erfinde nur Verbindendes dazu.
-- Text: Hochdeutsch in Schweizer Rechtschreibung (kein ß, immer ss), 1-2 kurze Sätze pro Szene, einfache Wörter, gut vorlesbar. Figuren mit ihren Namen nennen.
+- Text: Hochdeutsch in Schweizer Rechtschreibung (kein ß, immer ss), @TEXT@, gut vorlesbar. Figuren mit ihren Namen nennen.
 - Märchenhaft ist erlaubt, aber kein Blut, keine Gewalt. Das Ende ist gut oder tröstlich.
 - "bild_en": englisch, ein einziger konkreter Moment, höchstens 40 Wörter: Vordergrund, Hintergrund, Pose und Gesichtsausdruck. Nenne jede sichtbare Figur mit ihrem Namen, exakt geschrieben wie in den Listen, nie nur "the main characters", "the fox" oder "his friend". Bei jeder Handlung und jedem gehaltenen Gegenstand muss klar sein, welche Figur gemeint ist. Aussehen, Kleidung und Merkmale der Hauptfiguren beschreibst du hier nicht, die stehen in "figuren".
 - "objekte" pro Szene: die Namen (exakt wie in "nebenfiguren" und "gegenstaende") derer, die in genau diesem Bild zu sehen sein sollen. Nur was im Bild vorkommt, sonst leer.
@@ -49,11 +80,15 @@ Regeln:
 - "figuren.beschreibung_en": englisch, sehr konkret und sichtbar. Beginne mit der Art ("A fox ..."), nenne dann das von den Kindern gewählte Merkmal dieser Figur (z. B. den Hut), dann Körperform, Gliedmassen und Gesicht. Das Merkmal einer Figur darf nie bei einer anderen stehen. Keine weiteren Kleider oder Accessoires erfinden, nichts, was nicht zur Art passt. Keine Farben. Höchstens 50 Wörter. Gib jeder Figur einen eigenständigen Look.
 - "nebenfiguren": Bekommt eine Nebenfigur in der Geschichte einen Namen, dann ist "name" genau dieser Name. "beschreibung_en" beginnt immer mit der Art ("A chick ..."). Hauptfiguren gehören nicht in diese Liste.
 - "gegenstaende": Merkmale und Kleider der Hauptfiguren gehören nicht in diese Liste.
-- "optionen": genau 3 Artefakte für die nächste Szene. Jede Option ist etwas, das ein Kind von 5 Jahren sofort versteht und das man gut zeichnen kann: ein konkreter Gegenstand, ein Tier oder ein Ereignis (höchstens 4 Wörter, einfache Alltagswörter, keine abstrakten oder erwachsenen Ideen wie «Erinnerung», «Plan», «Geheimnis»). Sie passen klar zu Thema, Ort und Figuren der bisherigen Geschichte, sind lustig oder spannend, untereinander deutlich verschieden (z. B. ein Gegenstand, ein Tier, ein Ereignis) und führen die Geschichte voran. Je ein passendes Emoji.
+- "optionen": genau 3 Artefakte für die nächste Szene. Jede Option ist etwas, das ein Kind von @ALTER@ Jahren sofort versteht und das man gut zeichnen kann: ein konkreter Gegenstand, ein Tier oder ein Ereignis (höchstens 4 Wörter, einfache Alltagswörter, keine abstrakten oder erwachsenen Ideen wie «Erinnerung», «Plan», «Geheimnis»). Sie passen klar zu Thema, Ort und Figuren der bisherigen Geschichte, sind lustig oder spannend, untereinander deutlich verschieden (z. B. ein Gegenstand, ein Tier, ein Ereignis) und führen die Geschichte voran. Je ein passendes Emoji.
 Antworte ausschliesslich mit JSON:
 {"figuren":[{"name":str,"beschreibung_en":str}],"szenen":[{"text":str,"bild_en":str,"objekte":[str]}],"optionen":[{"emoji":str,"text":str}],
  "nebenfiguren":[{"name":str,"beschreibung_en":str}],"gegenstaende":[{"name":str,"beschreibung_en":str}],"titel":str}
 "figuren" nur in Stufe 0. "optionen" nur wenn verlangt. "titel" nur in der letzten Stufe. "nebenfiguren" und "gegenstaende" immer vollständig (alles Wiederkehrende, auch Begleiter, Lieblingsgegenstand, Artefakte)."""
+
+
+def story_system(age: int) -> str:
+    return _STORY_SYSTEM.replace("@ALTER@", str(age)).replace("@TEXT@", _level(age)[4])
 
 
 def setup_text(su: dict) -> str:
@@ -82,7 +117,8 @@ def step_prompt(state: dict) -> str:
     return p
 
 
-def figure_prompt(story: dict, i: int, style: str = STYLE, variation: str | None = None) -> str:
+def figure_prompt(story: dict, i: int, style: str | None = None, variation: str | None = None) -> str:
+    style = style or style_for(story_age(story))
     f = story["figuren"][i]
     return (f"{style}\n\nCharacter sheet: one main character, full body, friendly neutral pose, centered, nothing else in the picture.\n"
             f"Character: {f['name']}. {f['beschreibung_en']}\n"
@@ -98,7 +134,8 @@ def _in_scene(items: list[dict], scene: dict) -> list[dict]:
     return [x for x in items if x["name"].strip().lower() in hay]
 
 
-def page_prompt(story: dict, i: int, style: str = STYLE) -> str:
+def page_prompt(story: dict, i: int, style: str | None = None) -> str:
+    style = style or style_for(story_age(story))
     figs = story["figuren"]
     sc = story["szenen"][i]
     main = {f["name"].strip().lower() for f in figs}       # Hauptfiguren nie zusätzlich als Nebenfigur aufführen
@@ -115,7 +152,7 @@ def page_prompt(story: dict, i: int, style: str = STYLE) -> str:
         intro = "Main character, with the attached character sheet"
         rule = f'"The main character" means {names}. Draw exactly this character (same face, body shape and features as on the sheet).'
     return (f"{style}\n\n{intro}:\n{roster}\n{rule} If a text and a sheet differ, the sheet decides.\n\n"
-            f"Scene {i + 1} of {SCENES}: {sc['bild_en']}"
+            f"Scene {i + 1} of {SCENES}: {sc['bild_en']}\nBackground: {_level(story_age(story))[3]}."
             + (f"\nOther characters in this scene:\n{others}" if others else "") + (f"\nObjects in this scene:\n{objs}" if objs else "")
             + "\nDraw only what is named in this scene. Do not add any other characters or objects. Names are only for reference, do not write them in the picture.")
 

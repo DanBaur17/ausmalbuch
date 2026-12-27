@@ -10,7 +10,7 @@ import requests
 
 from .config import Config
 from .errors import DomainError
-from .prompts import STORY_SYSTEM, step_prompt
+from .prompts import step_prompt, story_age, story_system
 
 
 QUOTA_MESSAGE = ("Gemini lehnt ab: Das Kontingent ist erschöpft oder für dieses Modell nicht freigeschaltet (kostenloses Kontingent). "
@@ -62,7 +62,7 @@ class GeminiProvider:
         raise DomainError("Gemini antwortet nicht")
 
     def write_stage(self, state: dict) -> dict:
-        data = self._call(self.cfg.text_model, [{"text": step_prompt(state)}], {"responseMimeType": "application/json"}, STORY_SYSTEM)
+        data = self._call(self.cfg.text_model, [{"text": step_prompt(state)}], {"responseMimeType": "application/json"}, story_system(story_age(state)))
         txt = data["candidates"][0]["content"]["parts"][0]["text"]
         try:
             return json.loads(re.sub(r"^```(?:json)?|```$", "", txt.strip()).strip())

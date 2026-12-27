@@ -22,7 +22,8 @@ Ohne `GEMINI_API_KEY` läuft der Fake-Modus.
 
 ## Ablauf
 
-1. Kacheln: 1–2 Figuren (Art, Name, Merkmal), Thema, zwei Orte, Wetter, Begleiter, Fortbewegung, Lieblingsding. Bei jedem Schritt «Eigene Idee».
+1. Alter wählen (3–10, Standard 5, per Link `?alter=7` vorbelegbar). Es bestimmt Linienstärke, Details und Textlänge.
+   Kacheln: 1–2 Figuren (Art, Name, Merkmal), Thema, zwei Orte, Wetter, Begleiter, Fortbewegung, Lieblingsding. Bei jedem Schritt «Eigene Idee».
 2. Geschichte in 5 Stufen: das Textmodell schreibt Szenen und schlägt 3 Artefakte für die nächste Wendung vor (Szenen 3, 5, 6, 7), die Kinder wählen. Eltern können die Texte und die Beschreibung der Hauptfiguren danach ändern.
 3. Figurenkarten malen, nach Wunsch die Beschreibung anpassen und genau nach Text malen oder anders würfeln, dann freigeben. Danach sind sie fest.
 4. 8 Seiten malen (mit den Figurenkarten als Referenzbild). Jede Seite lässt sich einmal neu würfeln.

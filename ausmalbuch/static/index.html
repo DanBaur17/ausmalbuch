@@ -26,6 +26,7 @@
   .slot { aspect-ratio:4/3; border:3px dashed #ccc; border-radius:8px; display:flex; align-items:center; justify-content:center; color:#999; font-size:18px; }
   details { font-size:13px; margin-top:4px; } pre { white-space:pre-wrap; font-size:12px; background:#f5f2ea; padding:8px; border-radius:8px; }
   .spin { display:inline-block; animation:sp 1.2s linear infinite; } @keyframes sp { to { transform:rotate(360deg); } }
+  .ages button { min-width:56px; padding:10px 14px; } .ages button.on { background:var(--b); color:#fff; }
   .small { font-size:15px; color:#777; } .err { background:#ffe3e3; color:#a00; padding:12px; border-radius:12px; font-size:17px; margin:10px 0; } .warn { color:#b35c00; font-size:14px; }
   .shelf button { display:block; width:100%; text-align:left; font-size:20px; background:#fff; border:3px solid #ddd; }
 .costbox{margin:14px 0;padding:12px 14px;border-radius:14px;background:#fff8e1;border:2px solid #f0d98a;text-align:left}.coffee{margin-top:8px;font-size:15px}.coffee a{font-weight:bold}
@@ -35,7 +36,9 @@
 const COL = ["#ff7a1a","#16a0a0"], SCENES = 8;
 let CFG, CAT, st, speak = true, poller = null;
 const $ = s => document.querySelector(s), esc = t => String(t).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fresh = () => ({kids:["",""], phase:"start", i:0, turn:0, a:{}, state:null, textUsage:{in:0,out:0}, opts:[], err:null, story:null, drafts:{}, book:null, shelf:[]});
+const fresh = () => ({kids:["",""], age:startAge(), phase:"start", i:0, turn:0, a:{}, state:null, textUsage:{in:0,out:0}, opts:[], err:null, story:null, drafts:{}, book:null, shelf:[]});
+// Alter aus dem Link (?alter=7), sonst Standard
+const startAge = () => { const A = CFG.age, n = parseInt(new URLSearchParams(location.search).get("alter"), 10); return n ? Math.min(A.max, Math.max(A.min, n)) : A.default; };
 const nm = k => st.a[k]?.t || "die Figur", kidOf = n => st.kids[n % 2] || "Du";
 
 const STEPS = [
@@ -62,6 +65,8 @@ function render() {
   if (st.phase === "start") {
     app.innerHTML = `<div class="card" style="--c:#26221f"><div class="emoji">📖</div><h1>Wir machen ein Ausmalbuch!</h1><p>Ihr wählt, wer mitspielt und was passiert. Danach malt die KI die Bilder zum Ausmalen.</p>
       <div class="row"><input id="k1" placeholder="Name Kind 1" value="${esc(st.kids[0])}" style="border-color:${COL[0]}"><input id="k2" placeholder="Name Kind 2" value="${esc(st.kids[1])}" style="border-color:${COL[1]}"></div>
+      <h2>Für welches Alter sind die Bilder?</h2><div class="ages">${Array.from({length:CFG.age.max-CFG.age.min+1},(_,k)=>CFG.age.min+k).map(n=>`<button class="${n===st.age?"on":""}" aria-pressed="${n===st.age}" onclick="setAge(${n})">${n}</button>`).join("")}</div>
+      <div class="small">Kleine Kinder bekommen grosse, einfache Formen. Je älter, desto mehr Details und Text.</div>
       <button class="big" style="--c:#26221f" onclick="begin()">Los geht's!</button></div>
       ${st.shelf.length ? `<div class="card shelf" style="--c:#ddd"><h2>Unsere Bücher</h2>${st.shelf.map(b=>`<button onclick="openBook('${b.id}')">📗 ${esc(b.titel)} <span class="small">· ${b.pdf?"fertig":b.status==="figuren"?"Figuren":"Seiten"}</span></button>`).join("")}</div>` : ""}`;
   } else if (st.phase === "fest") {
@@ -91,7 +96,7 @@ function render() {
 function renderBook() {
   const v = st.book, L = v.limits, busy = !!v.busy, id = v.id, f = n => `/files/${id}/${n}`;
   const fLeft = Math.max(0, L.max - SCENES - L.calls);
-  let h = `<div class="card" style="--c:var(--a)"><h1>${esc(v.story.titel)}</h1><div class="small">Bildaufrufe: ${L.calls} von ${L.max} · Token: ${v.cost.tokensIn.toLocaleString("de-CH")} rein, ${v.cost.tokensOut.toLocaleString("de-CH")} raus · Kosten ca. ${v.cost.usd.toFixed(2)} USD (Schätzung)</div>
+  let h = `<div class="card" style="--c:var(--a)"><h1>${esc(v.story.titel)}</h1><div class="small">${v.story.setup?.alter ? `Für ${esc(v.story.setup.alter)} Jahre · ` : ""}Bildaufrufe: ${L.calls} von ${L.max} · Token: ${v.cost.tokensIn.toLocaleString("de-CH")} rein, ${v.cost.tokensOut.toLocaleString("de-CH")} raus · Kosten ca. ${v.cost.usd.toFixed(2)} USD (Schätzung)</div>
     ${v.error ? `<div class="err">${esc(v.error)}</div>` : ""}${busy ? `<h2><span class="spin">🖌️</span> ${esc(v.busy)} …</h2>` : ""}`;
   if (v.status === "figuren") {
     h += `<h2>Gefallen euch die Figuren?</h2><div class="small">Wenn nicht, den Text ändern und neu malen oder anders würfeln (noch ${fLeft}× möglich). Nach «Die sind gut» sind sie fest.</div>
@@ -114,6 +119,7 @@ function renderBook() {
   if (busy) poller = setTimeout(() => refreshBook(id), 1500);
 }
 
+function setAge(n) { st.kids = [$("#k1").value, $("#k2").value]; st.age = n; render(); }
 function begin() { st.kids = [$("#k1").value.trim()||"Kind 1", $("#k2").value.trim()||"Kind 2"]; go("fest"); }
 function setFest(v) { st.a[STEPS[st.i].k] = v; st.i++; st.turn++; if (st.i >= STEPS.length) return buildSetup(); render(); }
 function pickFest(i) { const s = STEPS[st.i]; setFest(s.yn ? [{t:"Ja"},{t:"Nein"}][i] : optsFor(s)[i]); }
@@ -121,7 +127,7 @@ function okText() { const v = $("#txt").value.trim(); if (!v) return $("#txt").f
 function custom(fn) { const v = prompt("Eure eigene Idee:"); if (!v) return; if (fn === "pickFest") setFest({t:v}); else pickArtText(v); }
 function buildSetup() {
   const a = st.a, f = p => ({art:a[p+"art"].t, name:a[p+"name"].t, merkmal:a[p+"merk"].t});
-  const su = {figuren:[f("f1"), ...(a.zwei.t==="Ja" ? [f("f2")] : [])], thema:a.thema.t, ort1:a.ort1.t, ort2:a.ort2.t, wetter:a.wetter.t, begleiter:a.begleiter.t, fort:a.fort.t, lieb:a.lieb.t};
+  const su = {alter:st.age, figuren:[f("f1"), ...(a.zwei.t==="Ja" ? [f("f2")] : [])], thema:a.thema.t, ort1:a.ort1.t, ort2:a.ort2.t, wetter:a.wetter.t, begleiter:a.begleiter.t, fort:a.fort.t, lieb:a.lieb.t};
   st.state = {setup:su, artefakte:[], szenen:[], figuren:[], nebenfiguren:[], gegenstaende:[]}; stepApi("Die KI erfindet eure Figuren und beginnt die Geschichte …");
 }
 function stepApi(msg) {
@@ -156,7 +162,7 @@ const rememberBook = id => localStorage.setItem("ausmalbuch-books", JSON.stringi
 async function home() {
   const shelf = [];
   for (const id of myIds()) { try { const r = await fetch(`/api/books/${id}`); if (r.ok) { const v = await r.json(); shelf.push({id, titel:v.story.titel, status:v.status, pdf:!!v.pdf}); } } catch (e) {} }
-  st = Object.assign(fresh(), {kids:st.kids, shelf}); render();
+  st = Object.assign(fresh(), {kids:st.kids, age:st.age, shelf}); render();
 }
 async function post(u, b) { const r = await fetch(u, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(b||{})}); const j = await r.json(); if (!r.ok) throw new Error(j.error||r.status); return j; }
 fetch("/api/config").then(r=>r.json()).then(c => { CFG = c; CAT = c.catalog; st = fresh(); $("#tag").textContent = c.fake ? "FAKE-Modus (Platzhalter, keine Kosten)" : `${c.textModel} / ${c.imageModel} · max ${c.maxCalls} Bilder`; home(); });

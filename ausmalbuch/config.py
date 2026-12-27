@@ -4,6 +4,7 @@ from pathlib import Path
 
 SCENES = 8          # Seiten pro Buch
 MAX_FIGURES = 2     # Hauptfiguren pro Buch
+MIN_AGE, MAX_AGE, DEFAULT_AGE = 3, 10, 5    # Alter der Kinder, bestimmt Linien, Details und Textlänge
 MAX_DESC = 1000     # Zeichen pro Figurenbeschreibung
 # Richtpreise in USD pro 1 Mio. Token (Eingabe, Bild-Ausgabe). Nur Schätzung, Google-Preisseite ist massgebend. Überschreibbar per IMAGE_PRICE_IN / IMAGE_PRICE_OUT.
 IMAGE_PRICES = {"gemini-2.5-flash-image": (0.30, 30.0), "gemini-3.1-flash-image": (0.50, 60.0)}

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .books import BookService
 from .catalog import CATALOG
-from .config import Config
+from .config import DEFAULT_AGE, MAX_AGE, MIN_AGE, Config
 from .errors import DomainError
 from .limits import DailyLimits
 from .provider import Provider
@@ -50,6 +50,7 @@ def create_app(cfg: Config, provider: Provider, background: bool = True) -> Fast
     def config():
         return {"fake": cfg.fake, "catalog": CATALOG, "textModel": cfg.text_model, "imageModel": cfg.image_model,
                 "maxCalls": cfg.max_calls, "rerollPerPage": cfg.reroll_per_page,
+                "age": {"min": MIN_AGE, "max": MAX_AGE, "default": DEFAULT_AGE},
                 "donateText": cfg.donate_text, "donateUrl": cfg.donate_url}
 
     @app.post("/api/step")

@@ -2,7 +2,7 @@ import pytest
 
 from ausmalbuch.errors import DomainError
 from ausmalbuch.fake import FakeProvider
-from ausmalbuch.prompts import STYLE, figure_prompt, page_prompt, step_prompt
+from ausmalbuch.prompts import figure_prompt, page_prompt, step_prompt, story_system, style_for
 from ausmalbuch.story import new_state, story_step
 from .conftest import SETUP, full_story
 
@@ -48,7 +48,7 @@ def test_step_prompt_contains_choices_and_written_scenes(story):
 
 def test_page_prompt_has_style_scene_and_references(story):
     p = page_prompt(story, 2)
-    assert p.startswith(STYLE) and "Scene 3 of 8" in p and "these characters" in p
+    assert p.startswith(style_for(5)) and "Scene 3 of 8" in p and "these characters" in p
     assert "Objects in this scene" in p
 
 
@@ -172,3 +172,26 @@ def test_later_stages_cannot_change_figures():
     st = story_step(FakeProvider(), new_state(SETUP))["state"]
     st["artefakte"] = ["ein Schlüssel"]
     assert story_step(Figures([{"name": "Nora", "beschreibung_en": "changed"}]), st)["state"]["figuren"] == st["figuren"]
+
+
+def test_age_reaches_figure_page_and_story_prompts():
+    young, old = (full_story(setup={**SETUP, "alter": n}) for n in (3, 9))
+    for make in (figure_prompt, page_prompt):
+        assert "3-year-old" in make(young, 0) and "Extra thick" in make(young, 0)
+        assert "9-year-old" in make(old, 0) and "Rich detail" in make(old, 0)
+    assert "Kind von 9 Jahren" in story_system(9) and "2-3 Sätze" in story_system(9) and "@" not in story_system(9)
+
+
+@pytest.mark.parametrize("given,used", [(None, 5), ("7", 7), ("x", 5), (1, 3), (99, 10), ([], 5), (float("inf"), 5)])
+def test_age_is_cleaned(given, used):
+    from ausmalbuch.prompts import clean_age
+    assert clean_age(given) == used
+
+
+def test_every_age_has_a_style():
+    assert len({style_for(n) for n in range(3, 11)}) == 8
+
+
+def test_background_is_only_asked_for_on_pages():
+    s = full_story(setup={**SETUP, "alter": 9})
+    assert "Background: a detailed scene." in page_prompt(s, 0) and "ackground scene" not in figure_prompt(s, 0) and "Background:" not in figure_prompt(s, 0)
