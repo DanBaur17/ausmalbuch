@@ -111,3 +111,11 @@ def test_limits_survive_restart_and_zero_means_unlimited(tmp_path, story):
     assert again.post("/api/books", json={"kids": ["a", "b"], "story": story}).status_code == 409
     free = TestClient(create_app(Config(books_dir=tmp_path / "c", max_books_per_day=0), FakeProvider(), background=False))
     assert all(free.post("/api/books", json={"kids": ["a", "b"], "story": story}).status_code == 200 for _ in range(3))
+
+
+def test_figure_description_can_be_edited_over_http(client):
+    bid = client.post("/api/books", json={"kids": ["a", "b"], "story": run_story(client)}).json()["id"]
+    v = client.post(f"/api/books/{bid}/figuren/1/malen", json={"beschreibung": "An owl with big glasses", "exakt": True}).json()
+    assert v["story"]["figuren"][1]["beschreibung_en"] == "An owl with big glasses"
+    assert "Nora. An owl with big glasses" in v["prompts"]["figur_2"]
+    assert client.post(f"/api/books/{bid}/figuren/1/malen", json={"beschreibung": ""}).status_code == 409

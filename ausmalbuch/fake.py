@@ -44,7 +44,7 @@ class FakeProvider:
             out["titel"] = f"{names} und das grosse Abenteuer"
         return out
 
-    def paint(self, prompt: str, refs: list[bytes], label: str) -> bytes:
+    def paint(self, prompt: str, refs: list[tuple[str, bytes]], label: str) -> bytes:
         self.paint_calls += 1
         self._usage = {"in": 300, "out": 1290, "total": 1590}
         seed = self.paint_calls

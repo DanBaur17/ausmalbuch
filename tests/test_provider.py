@@ -52,3 +52,20 @@ def test_invalid_json_from_text_model_is_reported(monkeypatch):
     with pytest.raises(DomainError, match="JSON"):
         p.write_stage({"setup": {"figuren": [{"art": "a", "name": "n", "merkmal": "m"}], "thema": "t", "ort1": "o", "ort2": "o", "wetter": "w",
                                  "begleiter": "b", "fort": "f", "lieb": "l"}, "artefakte": [], "szenen": [], "figuren": []})
+
+
+def test_each_reference_image_is_preceded_by_its_name(monkeypatch):
+    p, _ = provider_with(monkeypatch, [])
+    sent = {}
+    monkeypatch.setattr(p, "_call", lambda model, parts, *a: sent.update(parts=parts) or {"candidates": [{"content": {"parts": [{"inlineData": {"data": "aGk="}}]}}]})
+    p.paint("x", [("Image 1 = Foxy", b"a"), ("Image 2 = Bruno", b"b")], "Seite 1")
+    assert [x.get("text", "IMG") for x in sent["parts"]] == ["x", "Image 1 = Foxy:", "IMG", "Image 2 = Bruno:", "IMG"]
+
+
+def test_story_call_uses_the_age_of_the_book(monkeypatch):
+    p, _ = provider_with(monkeypatch, [])
+    seen = {}
+    monkeypatch.setattr(p, "_call", lambda m, parts, cfg, system: seen.update(s=system) or {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
+    p.write_stage({"setup": {"alter": 8, "figuren": [], "thema": "t", "ort1": "o", "ort2": "o", "wetter": "w", "begleiter": "b", "fort": "f", "lieb": "l"},
+                   "artefakte": [], "szenen": [], "figuren": []})
+    assert "Kind von 8 Jahren" in seen["s"]

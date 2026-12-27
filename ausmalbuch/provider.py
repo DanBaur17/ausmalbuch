@@ -10,7 +10,7 @@ import requests
 
 from .config import Config
 from .errors import DomainError
-from .prompts import STORY_SYSTEM, step_prompt
+from .prompts import step_prompt, story_age, story_system
 
 
 QUOTA_MESSAGE = ("Gemini lehnt ab: Das Kontingent ist erschöpft oder für dieses Modell nicht freigeschaltet (kostenloses Kontingent). "
@@ -25,7 +25,7 @@ def is_quota_problem(body: str) -> bool:
 
 class Provider(Protocol):
     def write_stage(self, state: dict) -> dict: ...
-    def paint(self, prompt: str, refs: list[bytes], label: str) -> bytes: ...
+    def paint(self, prompt: str, refs: list[tuple[str, bytes]], label: str) -> bytes: ...    # refs: (Bezeichnung, PNG)
 
 
 class GeminiProvider:
@@ -62,15 +62,17 @@ class GeminiProvider:
         raise DomainError("Gemini antwortet nicht")
 
     def write_stage(self, state: dict) -> dict:
-        data = self._call(self.cfg.text_model, [{"text": step_prompt(state)}], {"responseMimeType": "application/json"}, STORY_SYSTEM)
+        data = self._call(self.cfg.text_model, [{"text": step_prompt(state)}], {"responseMimeType": "application/json"}, story_system(story_age(state)))
         txt = data["candidates"][0]["content"]["parts"][0]["text"]
         try:
             return json.loads(re.sub(r"^```(?:json)?|```$", "", txt.strip()).strip())
         except json.JSONDecodeError as e:
             raise DomainError(f"Textmodell lieferte kein gültiges JSON: {e}") from e
 
-    def paint(self, prompt: str, refs: list[bytes], label: str) -> bytes:
-        parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": base64.b64encode(r).decode()}} for r in refs]
+    def paint(self, prompt: str, refs: list[tuple[str, bytes]], label: str) -> bytes:
+        parts: list = [{"text": prompt}]
+        for name, png in refs:
+            parts += [{"text": f"{name}:"}, {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(png).decode()}}]
         try:
             data = self._call(self.cfg.image_model, parts, {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": "4:3"}})
         except DomainError as e:
